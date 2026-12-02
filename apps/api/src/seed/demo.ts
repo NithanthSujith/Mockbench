@@ -15,9 +15,9 @@ import { deployVersion } from '../modules/versions/deploy'
 import { publishVersion } from '../modules/versions/service'
 
 /** Arbitrary constant for pg_advisory_xact_lock; distinct from the register lock (7_301_042). */
-export const SEED_LOCK = 7_301_043
+const SEED_LOCK = 7_301_043
 
-export const DEMO_SLUG = 'demo'
+const DEMO_SLUG = 'demo'
 
 const userNode = {
   type: 'object',

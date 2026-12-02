@@ -13,7 +13,7 @@ import { HttpError } from '../../http/errors'
 
 type CaseRow = typeof responseCases.$inferSelect
 
-export function toCase(row: CaseRow): ResponseCase {
+function toCase(row: CaseRow): ResponseCase {
   return {
     id: row.id,
     routeId: row.routeId,

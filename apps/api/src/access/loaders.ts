@@ -42,7 +42,7 @@ export function notFound(): HttpError {
   return new HttpError(404, 'not_found', 'Not found.')
 }
 
-export function forbidden(): HttpError {
+function forbidden(): HttpError {
   return new HttpError(403, 'forbidden', 'You do not have permission to do that.')
 }
 

@@ -41,7 +41,7 @@ export class PublishInvalidError extends Error {
 /** Total size limit for one version's baked payload (ADR 0017, ADR 0021): 64 MiB, not configurable. */
 export const MAX_BAKED_BYTES = 64 * 1024 * 1024
 /** How many of the largest cases a `baked_too_large` error lists. */
-export const BAKED_TOO_LARGE_LISTED = 10
+const BAKED_TOO_LARGE_LISTED = 10
 
 /** One case in `baked_too_large` details (API-CONTRACT 3.9). `bytes`: UTF-8 length of its body. */
 export interface BakedCaseSize {

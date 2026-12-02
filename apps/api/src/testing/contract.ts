@@ -21,7 +21,7 @@ function implicitErrors(auth: EndpointDef['auth']): { status: number; code: stri
 }
 
 /** The (status, code) pairs an endpoint may legitimately return as errors. */
-export function allowedErrors(endpoint: EndpointDef): { status: number; code: string }[] {
+function allowedErrors(endpoint: EndpointDef): { status: number; code: string }[] {
   return [...endpoint.errors, ...GLOBAL_ERRORS, ...implicitErrors(endpoint.auth)]
 }
 

@@ -19,8 +19,7 @@
 //   - A row whose cell count differs from its header is reported as a `malformed_row` problem; the
 //     leading columns (id, Endpoint, Auth) are still read, and Errors is taken from the LAST cell.
 
-export const AUTH_WORDS = ['public', 'session', 'viewer', 'editor', 'owner']
-export const IMPLICIT_CODES = new Set([
+const IMPLICIT_CODES = new Set([
   'invalid_json',
   'csrf_rejected',
   'payload_too_large',
@@ -68,12 +67,12 @@ function splitRow(line) {
 
 const stripMd = (s) => s.replace(/[`*_]/g, '')
 
-export function parseAuth(cell) {
+function parseAuth(cell) {
   const m = stripMd(cell).match(/\b(public|session|viewer|editor|owner)\b/)
   return m ? m[1] : null
 }
 
-export function parseEndpointCell(cell) {
+function parseEndpointCell(cell) {
   const found = [...cell.matchAll(/`(GET|POST|PUT|PATCH|DELETE) (\/[^\s`]*)`/g)].map((m) => ({
     method: m[1],
     path: normalizeDocPath(m[2]),
@@ -81,7 +80,7 @@ export function parseEndpointCell(cell) {
   return found
 }
 
-export function parseErrorsCell(cell) {
+function parseErrorsCell(cell) {
   return [...cell.matchAll(/`(\d{3}) ([a-z][a-z0-9_]*)`/g)].map((m) => ({
     status: Number(m[1]),
     code: m[2],

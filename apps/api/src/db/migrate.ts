@@ -33,7 +33,7 @@ export interface MigrateOptions {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** `host:port` of the configured server, for error messages (never includes credentials). */
-export function describeTarget(cfg: pg.ClientConfig): string {
+function describeTarget(cfg: pg.ClientConfig): string {
   if (cfg.connectionString) {
     try {
       const u = new URL(cfg.connectionString)

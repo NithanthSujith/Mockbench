@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-export const ENV_DOC = 'docs/site/environment-variables.md'
+const ENV_DOC = 'docs/site/environment-variables.md'
 
 const read = (p) => readFileSync(join(ROOT, p), 'utf8')
 
@@ -31,7 +31,7 @@ export function configVars() {
 }
 
 /** Variables documented in a table row of the env doc: a row starting with `| \`NAME\``. */
-export function documentedVars() {
+function documentedVars() {
   const names = new Set()
   for (const line of read(ENV_DOC).split('\n')) {
     const m = /^\|\s*`([A-Z][A-Z0-9_]+)`/.exec(line)

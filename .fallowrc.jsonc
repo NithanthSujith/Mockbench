@@ -1,0 +1,94 @@
+// fallow (https://fallow.tools) static analysis: dead code, duplication, complexity and boundaries.
+// Run with `npx fallow`. Not part of CI yet; see docs/specs/QUAL-05-fallow-config-dead-exports.md.
+{
+  "rules": {
+    // Exported prop, deps and result types are each module's public surface; flagging every one
+    // that has no importer yet is noise (122 findings, none a real defect).
+    "unused-types": "off",
+  },
+
+  "ignoreExports": [
+    // Module convention: every control-plane module's index exports `handlers` (and auth/cases
+    // export `areas`) for the registry wiring in app.ts. Same name in each module by design.
+    { "file": "apps/api/src/modules/*/index.ts", "exports": ["handlers", "areas"] },
+    // Named in FND-09's contract for tooling and tests.
+    {
+      "file": "apps/api/src/db/migrate.ts",
+      "exports": ["MIGRATION_LOCK_ID", "defaultMigrationsFolder"],
+    },
+    // The data plane's interface as RUN-05/06/07 define it (cache, load error, request-log writer).
+    {
+      "file": "apps/api/src/modules/dataplane/index.ts",
+      "exports": ["requestLog", "VersionCache", "VersionLoadError", "versionCacheOf"],
+    },
+    // MSW convention: each feature's __mocks__/handlers.ts exports `handlers`.
+    { "file": "apps/web/src/features/*/__mocks__/handlers.ts", "exports": ["handlers"] },
+  ],
+
+  // CLAUDE.md "Two planes, one process": control-plane code never imports data-plane code and vice
+  // versa; shared code lives in packages/* or apps/api/src/{db,http,access}. app.ts and server.ts wire
+  // both planes and stay outside every zone.
+  "boundaries": {
+    "zones": [
+      { "name": "data-plane", "patterns": ["apps/api/src/modules/dataplane/**"] },
+      {
+        "name": "control-plane",
+        "patterns": [
+          // The control-plane router lives under http/ but is control-plane code.
+          "apps/api/src/http/control-plane.ts",
+          "apps/api/src/modules/auth/**",
+          "apps/api/src/modules/cases/**",
+          "apps/api/src/modules/presets/**",
+          "apps/api/src/modules/projects/**",
+          "apps/api/src/modules/requests/**",
+          "apps/api/src/modules/routes/**",
+          "apps/api/src/modules/schema/**",
+          "apps/api/src/modules/system/**",
+          "apps/api/src/modules/versions/**",
+          "apps/api/src/modules/workspaces/**",
+        ],
+      },
+      {
+        "name": "api-shared",
+        "patterns": ["apps/api/src/db/**", "apps/api/src/http/**", "apps/api/src/access/**"],
+      },
+      // schema-core runs in the browser too: it may import nothing from the apps.
+      { "name": "schema-core", "patterns": ["packages/schema-core/src/**"] },
+      { "name": "api-contract", "patterns": ["packages/api-contract/src/**"] },
+    ],
+    "rules": [
+      { "from": "data-plane", "allow": ["api-shared", "schema-core", "api-contract"] },
+      {
+        "from": "control-plane",
+        "allow": ["control-plane", "api-shared", "schema-core", "api-contract"],
+      },
+      { "from": "api-shared", "allow": ["schema-core", "api-contract"] },
+      { "from": "schema-core", "allow": [] },
+      { "from": "api-contract", "allow": ["schema-core"] },
+    ],
+  },
+
+  "health": {
+    "thresholdOverrides": [
+      {
+        "files": ["apps/web/src/components/ui/json-view.tsx"],
+        "functions": ["tokenizeJson"],
+        "maxCyclomatic": 35,
+        "maxCognitive": 60,
+        "reason": "One-pass JSON tokenizer; its branches follow the JSON grammar. QUAL-04 kept it whole on purpose.",
+      },
+      {
+        "files": ["apps/web/src/features/schema-builder/json-text.ts"],
+        "functions": ["findJsonErrorOffset"],
+        "maxCyclomatic": 30,
+        "maxCognitive": 55,
+        "reason": "Iterative strict-JSON scanner (no recursion, so deep input cannot overflow). QUAL-04 kept it whole on purpose.",
+      },
+      {
+        "files": ["**/*.test.ts", "**/*.test.tsx"],
+        "maxUnitSize": 400,
+        "reason": "A describe() block groups many cases; its length is not a maintenance risk.",
+      },
+    ],
+  },
+}

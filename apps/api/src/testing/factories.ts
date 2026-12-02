@@ -30,7 +30,7 @@ export type Deployment = InferSelectModel<typeof deployments>
 
 const suffix = () => randomBytes(5).toString('hex')
 
-export const DEFAULT_PROJECT_SETTINGS = {
+const DEFAULT_PROJECT_SETTINGS = {
   indexing: 'local',
   mode: 'deterministic',
   cors: '*',

@@ -76,7 +76,7 @@ function diffNode(path: string, from: Node, to: Node, out: SchemaChange[]): void
 type Envelope = { version?: unknown; components?: Record<string, Node>; root: Node }
 
 /** Schema changes between two case envelopes. Envelope components appear under `#<name>`. */
-export function diffSchemas(from: Envelope, to: Envelope): SchemaChange[] {
+function diffSchemas(from: Envelope, to: Envelope): SchemaChange[] {
   const out: SchemaChange[] = []
   diffNode('$', from.root, to.root, out)
   const fc = from.components ?? {}

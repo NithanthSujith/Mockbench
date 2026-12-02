@@ -42,9 +42,9 @@ const REDACTED_HEADERS = new Set([
 ])
 /** Query keys whose values are redacted (RUN-07 open question, assumed yes). */
 const REDACTED_QUERY_KEYS = new Set(['token', 'key', 'password'])
-export const MAX_HEADER_VALUE = 1000
-export const MAX_PATH = 2000
-export const MAX_HEADERS = 50
+const MAX_HEADER_VALUE = 1000
+const MAX_PATH = 2000
+const MAX_HEADERS = 50
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -284,7 +284,7 @@ export function createRequestLogWriter(opts: RequestLogWriterOptions): RequestLo
 // ---------------------------------------------------------------------------------------------------
 // Pruner
 
-export const PRUNE_INTERVAL_MS = 10 * 60 * 1000
+const PRUNE_INTERVAL_MS = 10 * 60 * 1000
 
 export interface RequestLogPrunerOptions {
   db: Db

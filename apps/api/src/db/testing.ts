@@ -10,7 +10,7 @@ import { createDb } from './client'
 import type { Db } from './client'
 import { runMigrations } from './migrate'
 
-export const DEFAULT_TEST_DATABASE_URL = 'postgres://mock:mock@127.0.0.1:55432/postgres'
+const DEFAULT_TEST_DATABASE_URL = 'postgres://mock:mock@127.0.0.1:55432/postgres'
 export const TEMPLATE_ENV = 'MB_TEST_TEMPLATE_DB'
 
 export const DOCKER_RUN_HINT =

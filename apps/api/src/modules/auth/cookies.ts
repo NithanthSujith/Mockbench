@@ -7,7 +7,7 @@ import { clearSessionCookieHeader, sessionCookieHeader } from '../../http/cookie
 
 export type CookieConfig = Pick<Config, 'cookieSecure' | 'sessionTtlDays'>
 
-export function sessionCookieMaxAgeSec(config: Pick<Config, 'sessionTtlDays'>): number {
+function sessionCookieMaxAgeSec(config: Pick<Config, 'sessionTtlDays'>): number {
   return config.sessionTtlDays * 24 * 60 * 60
 }
 

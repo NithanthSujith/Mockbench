@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { Id, PageQuery, Timestamp, defineEndpoint, defineRegistry, paginated } from '../src/index'
 
-export const Thing = z.strictObject({ id: Id, name: z.string(), createdAt: Timestamp })
+const Thing = z.strictObject({ id: Id, name: z.string(), createdAt: Timestamp })
 
 const ID = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b'
 const TS = '2026-11-05T08:30:00.000Z'
@@ -32,7 +32,7 @@ export const createThing = defineEndpoint({
   tags: ['things'],
 })
 
-export const listThings = defineEndpoint({
+const listThings = defineEndpoint({
   id: 'things.list',
   method: 'GET',
   path: '/things',

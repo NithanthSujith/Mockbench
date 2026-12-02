@@ -23,7 +23,7 @@ import type { Logger } from './logger'
 import { createLimiter } from './rate-limit'
 import type { ApiContext, Handler } from './types'
 
-export const API_PREFIX = '/api/v1'
+const API_PREFIX = '/api/v1'
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const LOGIN_ENDPOINTS = new Set(['auth.login', 'auth.register'])
 const QUIET_ENDPOINT_PATHS = new Set(['/healthz', '/readyz'])

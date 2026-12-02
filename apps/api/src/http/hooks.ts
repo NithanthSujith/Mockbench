@@ -5,7 +5,7 @@ import type { Logger } from 'pino'
 
 export type HookListener = (projectId: string) => void | Promise<void>
 
-export class HookPoint {
+class HookPoint {
   readonly name: string
   private readonly listeners: HookListener[] = []
   private readonly log: Logger | undefined

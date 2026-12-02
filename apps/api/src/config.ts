@@ -5,7 +5,7 @@
 /** The placeholder shipped in .env.example (D8): the api starts with it but warns. */
 export const SESSION_SECRET_PLACEHOLDER = 'change-me-this-is-a-placeholder-not-a-secret'
 
-export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const
+const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const
 export type LogLevel = (typeof LOG_LEVELS)[number]
 
 export interface Config {

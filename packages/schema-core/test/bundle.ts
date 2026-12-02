@@ -3,11 +3,11 @@ import type { BuildOptions, Metafile } from 'esbuild'
 import { resolveFromModule } from './helpers'
 
 export const SRC_DIR = resolveFromModule(import.meta.url, '../src')
-export const ENTRY = `${SRC_DIR}/index.ts`
+const ENTRY = `${SRC_DIR}/index.ts`
 export const REPO_ROOT = resolveFromModule(import.meta.url, '../../..')
 
 /** How the package is bundled for a browser: platform browser, everything inlined, nothing external. */
-export const browserBuild = (over: BuildOptions = {}): BuildOptions => ({
+const browserBuild = (over: BuildOptions = {}): BuildOptions => ({
   bundle: true,
   platform: 'browser',
   format: 'esm',
@@ -80,7 +80,7 @@ export function externalImports(metafile: Metafile): string[] {
 }
 
 /** Minified and gzipped size in bytes, measured with the web-standard CompressionStream. */
-export async function gzipSize(code: string): Promise<{ min: number; gzip: number }> {
+async function gzipSize(code: string): Promise<{ min: number; gzip: number }> {
   const bytes = new TextEncoder().encode(code)
   const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))
   const gz = await new Response(stream).arrayBuffer()

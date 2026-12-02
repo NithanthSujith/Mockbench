@@ -4,13 +4,7 @@ import type { GenContext, MockSchema, ResolvedPreset } from '../src/index'
 /** The project id every golden is generated with (the UUID v5 values depend on it). */
 export const PROJECT_ID = '11111111-1111-7111-8111-111111111111'
 
-export const COMBOS = [
-  'deterministic-local',
-  'deterministic-path',
-  'seeded-local',
-  'seeded-path',
-] as const
-export type Combo = (typeof COMBOS)[number]
+export type Combo = 'deterministic-local' | 'deterministic-path' | 'seeded-local' | 'seeded-path'
 
 export interface ManifestEntry {
   name: string
@@ -42,7 +36,7 @@ export const manifest = Object.values(
   }),
 )[0] as ManifestEntry[]
 
-export function schemaPathFor(name: string): string {
+function schemaPathFor(name: string): string {
   const found = Object.keys(schemaFiles).find((p) => p.endsWith(`/${name}.schema.json`))
   if (!found) throw new Error(`no fixture schema named ${name}`)
   return found
@@ -51,7 +45,7 @@ export function schemaPathFor(name: string): string {
 export const schemaFor = (name: string): MockSchema =>
   schemaFiles[schemaPathFor(name)] as MockSchema
 
-export const presetsFor = (name: string): ResolvedPreset[] | undefined =>
+const presetsFor = (name: string): ResolvedPreset[] | undefined =>
   presetFiles[schemaPathFor(name).replace('.schema.json', '.presets.json')]
 
 export const goldenPathFor = (name: string, combo: Combo): string =>
@@ -70,7 +64,7 @@ export function contextFor(entry: ManifestEntry, combo: Combo): GenContext {
   }
 }
 
-export const hex = (bytes: Uint8Array): string =>
+const hex = (bytes: Uint8Array): string =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 
 export function countLeaves(value: unknown): number {

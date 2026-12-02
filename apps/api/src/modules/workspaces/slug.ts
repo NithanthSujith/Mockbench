@@ -1,7 +1,7 @@
 // Workspace slug derivation (WS-01): from a display name to a slug that satisfies the contract's
 // WorkspaceSlug rule (2-40 chars, lowercase letters/digits separated by single hyphens).
 
-export const MAX_SLUG_LENGTH = 40
+const MAX_SLUG_LENGTH = 40
 
 /** `Alps Chemicals` -> `alps-chemicals`. Accents are folded; anything else becomes a separator. */
 export function slugify(name: string): string {
