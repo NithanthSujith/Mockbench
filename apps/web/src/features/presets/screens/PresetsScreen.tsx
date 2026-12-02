@@ -29,7 +29,7 @@ import { Editor } from '../../../shell/columns'
 import { useCurrentWorkspace } from '../../projects/queries'
 import { PresetEditor, type EditorTarget } from '../PresetEditor'
 import { usePresets } from '../queries'
-import { exportFileName, exportText, parseImport } from '../rules'
+import { presetFileName, presetFileText, parseImport } from '../rules'
 
 function readText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -422,8 +422,8 @@ export function PresetsScreen() {
                         aria-label={`Export ${preset.name}`}
                         onClick={() =>
                           download(
-                            exportFileName(preset.name),
-                            exportText({
+                            presetFileName(preset.name),
+                            presetFileText({
                               name: preset.name,
                               priority: preset.priority,
                               rules: preset.rules,

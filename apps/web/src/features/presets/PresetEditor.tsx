@@ -32,7 +32,7 @@ import {
   blankDraft,
   buildSample,
   draftFromRule,
-  nameProblem,
+  presetNameProblem,
   patternPreview,
   priorityProblem,
   ruleFromDraft,
@@ -89,7 +89,7 @@ function EditorForm({
     return rows
   }, [drafts, checked, sample])
 
-  const nameError = nameProblem(name)
+  const nameError = presetNameProblem(name)
   const priorityError = priorityProblem(priority)
   const update = (id: string, patch: Partial<RuleDraft>) =>
     setDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)))
