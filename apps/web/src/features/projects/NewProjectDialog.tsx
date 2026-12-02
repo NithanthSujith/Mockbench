@@ -2,11 +2,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import {
-  Button,
   Dialog,
-  DialogClose,
   DialogContent,
-  DialogFooter,
+  FormDialogFooter,
   Field,
   Input,
   Textarea,
@@ -123,19 +121,7 @@ function NewProjectForm({ workspaceId, onDone }: { workspaceId: string; onDone: 
           onChange={(e) => setDescription(e.target.value)}
         />
       </Field>
-      {failure ? (
-        <p role="alert" className="m-0 text-small text-bad">
-          {failure}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button variant="ghost">Cancel</Button>
-        </DialogClose>
-        <Button type="submit" disabled={!canSubmit}>
-          Create project
-        </Button>
-      </DialogFooter>
+      <FormDialogFooter failure={failure} submitLabel="Create project" canSubmit={canSubmit} />
     </form>
   )
 }

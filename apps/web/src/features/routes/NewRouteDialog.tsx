@@ -3,11 +3,9 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { parseRoutePath } from '@mockbench/api-contract'
 import { useState, type FormEvent } from 'react'
 import {
-  Button,
   Dialog,
-  DialogClose,
   DialogContent,
-  DialogFooter,
+  FormDialogFooter,
   Field,
   Input,
   Select,
@@ -122,19 +120,7 @@ function NewRouteForm({
           onChange={(e) => setPath(e.target.value)}
         />
       </Field>
-      {failure ? (
-        <p role="alert" className="m-0 text-small text-bad">
-          {failure}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button variant="ghost">Cancel</Button>
-        </DialogClose>
-        <Button type="submit" disabled={!canSubmit}>
-          Create route
-        </Button>
-      </DialogFooter>
+      <FormDialogFooter failure={failure} submitLabel="Create route" canSubmit={canSubmit} />
     </form>
   )
 }

@@ -25,6 +25,13 @@ export {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from './dropdown-menu'
-export { Dialog, DialogTrigger, DialogClose, DialogContent, DialogFooter } from './dialog'
+export {
+  Dialog,
+  DialogTrigger,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  FormDialogFooter,
+} from './dialog'
 export { ToastProvider, useToast } from './toast'
 export { JsonView, tokenizeJson, type JsonViewProps, type Provenance } from './json-view'
