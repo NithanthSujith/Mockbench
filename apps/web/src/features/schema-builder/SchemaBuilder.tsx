@@ -1,17 +1,8 @@
-import {
-  DndContext,
-  DragOverlay,
-  PointerSensor,
-  pointerWithin,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragMoveEvent,
-} from '@dnd-kit/core'
+import { DndContext, DragOverlay, pointerWithin } from '@dnd-kit/core'
 import type { MockNode, MockSchema } from '@mockbench/schema-core'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import { Boxes, Plus } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useStore } from 'zustand'
 import {
   Button,
@@ -28,15 +19,9 @@ import {
   rowIssues,
   subtreeNode,
 } from './attr-utils'
+import { useDebouncedEmit, useFocusRequest, useRowMoves } from './builder-hooks'
 import { BuilderRow } from './BuilderRow'
-import {
-  VIRTUALIZE_ABOVE,
-  planDrop,
-  planKeyMove,
-  zoneAt,
-  type DropZone,
-  type KeyMove,
-} from './drag'
+import { VIRTUALIZE_ABOVE } from './drag'
 import { ExtraControl } from './ExtraControl'
 import { ManageComponentsDialog, type ComponentSource } from './ManageComponentsDialog'
 import { recallCollapsed, rememberCollapsed } from './session'
@@ -44,8 +29,10 @@ import {
   createBuilderStore,
   previewTypeChange,
   visibleRows,
+  type BuilderNode,
   type BuilderStore,
   type NodeId,
+  type VisibleRow,
 } from './store'
 import { TypeSelect } from './TypeSelect'
 
@@ -123,7 +110,6 @@ export function SchemaBuilder({
   const rows = useMemo(() => visibleRows(state), [state])
   const root = state.nodes[state.rootId]
   const [pending, setPending] = useState<PendingTypeChange | null>(null)
-  const [focusId, setFocusId] = useState<NodeId | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [managing, setManaging] = useState(false)
   const [componentSource, setComponentSource] = useState<ComponentSource | null>(null)
@@ -142,38 +128,7 @@ export function SchemaBuilder({
     [components, envelopeComponents],
   )
   const conflict = useMemo(() => hasMinMaxConflict(state), [state])
-  const conflictRef = useRef(conflict)
-  conflictRef.current = conflict
-
-  // Emit the schema, debounced, whenever the document (not just the expanded set) changes.
-  const onChangeRef = useRef(onChange)
-  onChangeRef.current = onChange
-  useEffect(() => {
-    if (readOnly) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let dirty = false
-    const emit = () => {
-      timer = undefined
-      if (!dirty) return
-      // min greater than max is invalid: hold the save until the row is fixed (the badge says why).
-      if (conflictRef.current) return
-      dirty = false
-      onChangeRef.current(store.getState().toSchema())
-    }
-    const unsubscribe = store.subscribe((next, prev) => {
-      if (next.state.nodes === prev.state.nodes && next.state.envelope === prev.state.envelope) {
-        return
-      }
-      dirty = true
-      clearTimeout(timer)
-      timer = setTimeout(emit, debounceMs)
-    })
-    return () => {
-      unsubscribe()
-      clearTimeout(timer)
-      emit()
-    }
-  }, [store, readOnly, debounceMs])
+  useDebouncedEmit(store, { readOnly, debounceMs, conflict, onChange })
 
   const virtualized = rows.length > VIRTUALIZE_ABOVE
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -184,75 +139,10 @@ export function SchemaBuilder({
     overscan: 8,
     getItemKey: (index) => rows[index]?.id ?? index,
   })
-
-  useEffect(() => {
-    if (focusId === null) return
-    const find = () =>
-      containerRef.current?.querySelector<HTMLInputElement>(`[data-node-input="${focusId}"]`)
-    const input = find()
-    if (input) {
-      input.focus()
-      setFocusId(null)
-      return
-    }
-    // A virtualised row that is out of the window is not in the DOM: scroll to it and look again.
-    const index = rows.findIndex((r) => r.id === focusId)
-    if (!virtualized || index < 0) {
-      setFocusId(null)
-      return
-    }
-    virtualizer.scrollToIndex(index)
-    const frame = requestAnimationFrame(() => {
-      find()?.focus()
-      setFocusId(null)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [focusId, rows, virtualized, virtualizer])
+  const focusRow = useFocusRequest(containerRef, rows, virtualized ? virtualizer : null)
+  const moves = useRowMoves(store, focusRow)
 
   const act = store.getState()
-
-  // Drag and drop (BLD-08). The indicator is computed on every move and applied on release.
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
-  const [dragId, setDragId] = useState<NodeId | null>(null)
-  const [hover, setHover] = useState<{ id: NodeId; zone: DropZone; ok: boolean } | null>(null)
-  const [announcement, setAnnouncement] = useState('')
-  const hoverRef = useRef(hover)
-  hoverRef.current = hover
-
-  const labelOf = (id: NodeId) => store.getState().state.nodes[id]?.key ?? 'item'
-
-  const onDragMove = (event: DragMoveEvent) => {
-    const { active, over, delta, activatorEvent } = event
-    if (!over) return setHover(null)
-    const y = (activatorEvent as PointerEvent).clientY + delta.y
-    const overNode = store.getState().state.nodes[String(over.id)]
-    const zone = zoneAt(over.rect.top, over.rect.height, y, overNode?.type === 'object')
-    const plan = planDrop(store.getState().state, String(active.id), String(over.id), zone)
-    const next = plan ? { id: String(over.id), zone, ok: plan.ok } : null
-    const prev = hoverRef.current
-    if (prev?.id === next?.id && prev?.zone === next?.zone && prev?.ok === next?.ok) return
-    setHover(next)
-  }
-
-  const onDragEnd = (event: DragEndEvent) => {
-    const current = hoverRef.current
-    setDragId(null)
-    setHover(null)
-    if (!current || !current.ok) return
-    const activeId = String(event.active.id)
-    const plan = planDrop(store.getState().state, activeId, current.id, current.zone)
-    if (!plan?.ok || !act.moveNode(activeId, plan.parentId, plan.index)) return
-    const where = current.zone === 'inside' ? 'into' : current.zone
-    setAnnouncement(`moved ${labelOf(activeId)} ${where} ${labelOf(current.id)}`)
-    setFocusId(activeId)
-  }
-
-  const moveByKey = (id: NodeId, move: KeyMove) => {
-    const plan = planKeyMove(store.getState().state, id, move)
-    if (!plan || !act.moveNode(id, plan.parentId, plan.index)) return
-    setAnnouncement(plan.message)
-    setFocusId(id)
-  }
 
   const toggle = (id: NodeId) => {
     act.toggleExpanded(id)
@@ -278,15 +168,15 @@ export function SchemaBuilder({
 
   const add = (parentId: NodeId) => {
     const id = act.addField(parentId)
-    if (id !== null) setFocusId(id)
+    if (id !== null) focusRow(id)
   }
 
   const saveAsComponent = (id: NodeId) => {
     const node = store.getState().state.nodes[id]
-    const suggested = (node?.key ?? 'Component').replace(/[^A-Za-z0-9_]/g, '_')
-    const base = /^[A-Za-z]/.test(suggested) ? suggested : `C_${suggested}`
-    const name = base.charAt(0).toUpperCase() + base.slice(1)
-    setComponentSource({ node: subtreeNode(store.getState().state, id), suggestedName: name })
+    setComponentSource({
+      node: subtreeNode(store.getState().state, id),
+      suggestedName: componentNameFor(node?.key),
+    })
     setManaging(true)
   }
 
@@ -296,7 +186,7 @@ export function SchemaBuilder({
     return ids.length
   }
 
-  const renderRow = (row: (typeof rows)[number]) => {
+  const renderRow = (row: VisibleRow) => {
     const node = state.nodes[row.id]
     if (!node) return null
     return (
@@ -320,8 +210,8 @@ export function SchemaBuilder({
           components !== undefined && onSaveComponents ? saveAsComponent : undefined
         }
         dragEnabled={!readOnly}
-        drop={hover?.id === row.id ? hover : undefined}
-        onMoveKey={moveByKey}
+        drop={moves.hover?.id === row.id ? moves.hover : undefined}
+        onMoveKey={moves.moveByKey}
       />
     )
   }
@@ -331,57 +221,24 @@ export function SchemaBuilder({
 
   return (
     <div ref={containerRef} data-screen="schema-builder/SchemaBuilder" className="py-1.5">
-      <div className="flex flex-wrap items-center gap-2 px-3.75 py-1.5">
-        <Eyebrow>Root</Eyebrow>
-        <div className="w-30">
-          <TypeSelect
-            value={root.type}
-            label="Root type"
-            disabled={readOnly}
-            onChange={(t) => requestType(root.id, t)}
-          />
-        </div>
-        <ExtraControl
-          node={root}
-          disabled={readOnly}
-          onValues={(v) => act.setAttr(root.id, 'values', v)}
-          onCount={(c) => act.setAttr(root.id, 'count', c)}
-          componentNames={componentNames}
-          onRefName={(n) => act.setAttr(root.id, 'name', n)}
-        />
-        {conflict ? (
-          <span role="status" className="text-small text-bad">
-            Saving is paused until min is not greater than max.
-          </span>
-        ) : null}
-        {components !== undefined ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className={root.type === 'object' && !emptyObject ? undefined : 'ml-auto'}
-            onClick={() => {
-              setComponentSource(null)
-              setManaging(true)
-            }}
-          >
-            <Boxes aria-hidden className="size-3.5" />
-            Manage components
-          </Button>
-        ) : null}
-        {root.type === 'object' && !emptyObject ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto"
-            aria-label="Add field to root"
-            disabled={readOnly}
-            onClick={() => add(root.id)}
-          >
-            <Plus aria-hidden className="size-3.5" />
-            Add field
-          </Button>
-        ) : null}
-      </div>
+      <RootBar
+        root={root}
+        readOnly={readOnly}
+        emptyObject={emptyObject}
+        conflict={conflict}
+        componentNames={componentNames}
+        onType={(t) => requestType(root.id, t)}
+        onAttr={(name, v) => act.setAttr(root.id, name, v)}
+        onAddField={() => add(root.id)}
+        onManageComponents={
+          components === undefined
+            ? undefined
+            : () => {
+                setComponentSource(null)
+                setManaging(true)
+              }
+        }
+      />
 
       {emptyObject ? (
         <div className="flex flex-col items-start gap-2 px-3.75 py-3">
@@ -392,55 +249,28 @@ export function SchemaBuilder({
           </Button>
         </div>
       ) : (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={pointerWithin}
-          onDragStart={(e) => setDragId(String(e.active.id))}
-          onDragMove={onDragMove}
-          onDragEnd={onDragEnd}
-          onDragCancel={() => {
-            setDragId(null)
-            setHover(null)
-          }}
-        >
+        <DndContext sensors={moves.sensors} collisionDetection={pointerWithin} {...moves.handlers}>
           {virtualized ? (
-            <div
-              ref={scrollRef}
-              data-testid="builder-scroll"
-              className="h-[70vh] min-h-60 overflow-auto"
-            >
-              <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-                {virtualizer.getVirtualItems().map((item) => {
-                  const row = rows[item.index]
-                  if (!row) return null
-                  return (
-                    <div
-                      key={item.key}
-                      ref={virtualizer.measureElement}
-                      data-index={item.index}
-                      className="absolute inset-x-0 top-0"
-                      style={{ transform: `translateY(${item.start}px)` }}
-                    >
-                      {renderRow(row)}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
+            <VirtualRows
+              scrollRef={scrollRef}
+              virtualizer={virtualizer}
+              rows={rows}
+              renderRow={renderRow}
+            />
           ) : (
             rows.map(renderRow)
           )}
           <DragOverlay dropAnimation={null}>
-            {dragId ? (
+            {moves.dragId ? (
               <div className="mono pointer-events-none inline-block rounded-sm border border-line-strong bg-panel-3 px-2 py-1 text-small text-ink">
-                {labelOf(dragId)}
+                {moves.labelOf(moves.dragId)}
               </div>
             ) : null}
           </DragOverlay>
         </DndContext>
       )}
       <div aria-live="polite" data-testid="move-announcer" className="sr-only">
-        {announcement}
+        {moves.announcement}
       </div>
 
       {components !== undefined ? (
@@ -455,31 +285,160 @@ export function SchemaBuilder({
         />
       ) : null}
 
-      <Dialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
-        {pending ? (
-          <DialogContent
-            title={`Switching to ${pending.type} discards ${pending.discarded} child ${
-              pending.discarded === 1 ? 'field' : 'fields'
-            }`}
-            description="The nested fields are removed from this case's schema."
-          >
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button variant="ghost">Cancel</Button>
-              </DialogClose>
-              <Button
-                className="bg-bad"
-                onClick={() => {
-                  applyType(pending.id, pending.type)
-                  setPending(null)
-                }}
-              >
-                Discard
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        ) : null}
-      </Dialog>
+      <DiscardChildrenDialog
+        pending={pending}
+        onCancel={() => setPending(null)}
+        onConfirm={(p) => {
+          applyType(p.id, p.type)
+          setPending(null)
+        }}
+      />
     </div>
+  )
+}
+
+/** A component name suggested from a field key: identifier characters only, starting upper-case. */
+function componentNameFor(key: string | null | undefined): string {
+  const suggested = (key ?? 'Component').replace(/[^A-Za-z0-9_]/g, '_')
+  const base = /^[A-Za-z]/.test(suggested) ? suggested : `C_${suggested}`
+  return base.charAt(0).toUpperCase() + base.slice(1)
+}
+
+/** The bar above the tree: the root's type and control, the min/max notice, and the root actions. */
+function RootBar({
+  root,
+  readOnly,
+  emptyObject,
+  conflict,
+  componentNames,
+  onType,
+  onAttr,
+  onAddField,
+  onManageComponents,
+}: {
+  root: BuilderNode
+  readOnly: boolean
+  emptyObject: boolean
+  conflict: boolean
+  componentNames: readonly string[]
+  onType: (type: string) => void
+  onAttr: (name: string, value: unknown) => void
+  onAddField: () => void
+  /** Undefined when the caller has no components to manage. */
+  onManageComponents: (() => void) | undefined
+}) {
+  const canAddHere = root.type === 'object' && !emptyObject
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-3.75 py-1.5">
+      <Eyebrow>Root</Eyebrow>
+      <div className="w-30">
+        <TypeSelect value={root.type} label="Root type" disabled={readOnly} onChange={onType} />
+      </div>
+      <ExtraControl
+        node={root}
+        disabled={readOnly}
+        onValues={(v) => onAttr('values', v)}
+        onCount={(c) => onAttr('count', c)}
+        componentNames={componentNames}
+        onRefName={(n) => onAttr('name', n)}
+      />
+      {conflict ? (
+        <span role="status" className="text-small text-bad">
+          Saving is paused until min is not greater than max.
+        </span>
+      ) : null}
+      {onManageComponents ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={canAddHere ? undefined : 'ml-auto'}
+          onClick={onManageComponents}
+        >
+          <Boxes aria-hidden className="size-3.5" />
+          Manage components
+        </Button>
+      ) : null}
+      {canAddHere ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto"
+          aria-label="Add field to root"
+          disabled={readOnly}
+          onClick={onAddField}
+        >
+          <Plus aria-hidden className="size-3.5" />
+          Add field
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+/** Large trees (more than VIRTUALIZE_ABOVE rows): only the rows in view are mounted. */
+function VirtualRows({
+  scrollRef,
+  virtualizer,
+  rows,
+  renderRow,
+}: {
+  scrollRef: RefObject<HTMLDivElement | null>
+  virtualizer: Virtualizer<HTMLDivElement, Element>
+  rows: readonly VisibleRow[]
+  renderRow: (row: VisibleRow) => ReactNode
+}) {
+  return (
+    <div ref={scrollRef} data-testid="builder-scroll" className="h-[70vh] min-h-60 overflow-auto">
+      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((item) => {
+          const row = rows[item.index]
+          if (!row) return null
+          return (
+            <div
+              key={item.key}
+              ref={virtualizer.measureElement}
+              data-index={item.index}
+              className="absolute inset-x-0 top-0"
+              style={{ transform: `translateY(${item.start}px)` }}
+            >
+              {renderRow(row)}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** Confirms a type change that would drop nested fields. */
+function DiscardChildrenDialog({
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  pending: PendingTypeChange | null
+  onCancel: () => void
+  onConfirm: (pending: PendingTypeChange) => void
+}) {
+  return (
+    <Dialog open={pending !== null} onOpenChange={(open) => !open && onCancel()}>
+      {pending ? (
+        <DialogContent
+          title={`Switching to ${pending.type} discards ${pending.discarded} child ${
+            pending.discarded === 1 ? 'field' : 'fields'
+          }`}
+          description="The nested fields are removed from this case's schema."
+        >
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="ghost">Cancel</Button>
+            </DialogClose>
+            <Button className="bg-bad" onClick={() => onConfirm(pending)}>
+              Discard
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      ) : null}
+    </Dialog>
   )
 }

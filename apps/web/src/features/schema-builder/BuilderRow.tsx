@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, KeyboardEvent } from 'react'
 import { IconButton, cn } from '../../components/ui'
 import type { RowIssues } from './attr-utils'
 import { AttributePanel, IssueBadges, PinControl } from './AttrControls'
@@ -108,6 +108,14 @@ export function BuilderRow({
       ? node.attrs.description
       : undefined
   const setAttr = (name: string, value: unknown) => onAttr(row.id, name, value)
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!canDrag || !onMoveKey || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    const move = KEY_MOVES[e.key]
+    if (!move) return
+    e.preventDefault()
+    e.stopPropagation()
+    onMoveKey(row.id, move)
+  }
   return (
     <div
       role="group"
@@ -117,14 +125,7 @@ export function BuilderRow({
       data-node-id={row.id}
       data-depth={row.depth}
       data-kind={row.kind}
-      onKeyDown={(e) => {
-        if (!canDrag || !onMoveKey || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-        const move = KEY_MOVES[e.key]
-        if (!move) return
-        e.preventDefault()
-        e.stopPropagation()
-        onMoveKey(row.id, move)
-      }}
+      onKeyDown={onKeyDown}
       className={cn(
         'group relative grid min-w-0 grid-cols-[minmax(min-content,1.6fr)_118px_minmax(0,1.1fr)_102px] items-center gap-2 py-0.75 pr-3.75 hover:bg-panel-2 max-narrow:grid-cols-[minmax(min-content,1fr)_104px] max-narrow:gap-y-1',
         drag.isDragging && 'opacity-40',
@@ -137,76 +138,9 @@ export function BuilderRow({
       }
     >
       <div data-indent className="flex min-w-0 items-center gap-0.5 pl-[var(--indent)]">
-        <div className="-ml-1 flex shrink-0 items-center">
-          {row.kind === 'field' ? (
-            <button
-              type="button"
-              ref={drag.setActivatorNodeRef}
-              aria-label={`Drag ${label}`}
-              title="Drag to reorder (Alt+Arrow keys also move the row)"
-              disabled={!canDrag}
-              tabIndex={-1}
-              {...drag.listeners}
-              className="grid size-6 shrink-0 cursor-grab touch-none place-items-center text-ink-3 hover:text-ink disabled:invisible"
-            >
-              <GripVertical aria-hidden className="size-3" />
-            </button>
-          ) : (
-            <span aria-hidden className="size-6 shrink-0" />
-          )}
-          {row.isContainer ? (
-            <button
-              type="button"
-              aria-label={`${row.expanded ? 'Collapse' : 'Expand'} ${label}`}
-              aria-expanded={row.expanded}
-              onClick={() => onToggle(row.id)}
-              className="group/twist grid size-6 shrink-0 place-items-center text-ink-3 hover:text-ink"
-            >
-              <span className="grid size-4 place-items-center rounded-xs transition-ui group-hover/twist:bg-panel-3">
-                {row.expanded ? (
-                  <ChevronDown aria-hidden className="size-3" />
-                ) : (
-                  <ChevronRight aria-hidden className="size-3" />
-                )}
-              </span>
-            </button>
-          ) : (
-            <span aria-hidden className="size-6 shrink-0" />
-          )}
-        </div>
+        <RowHandles row={row} label={label} canDrag={canDrag} drag={drag} onToggle={onToggle} />
 
-        {row.kind === 'item' ? (
-          <span className="mono inline-block shrink-0 rounded-sm border border-dashed border-line-strong px-2 py-1.25 text-small text-ink-3">
-            [ item ]
-          </span>
-        ) : (
-          <div className="min-w-16 flex-1">
-            <DraftInput
-              aria-label="Field name"
-              data-node-input={row.id}
-              aria-invalid={row.duplicateKey || undefined}
-              value={row.key ?? ''}
-              disabled={readOnly}
-              className={cn(
-                'border-transparent bg-transparent py-1.25 text-control hover:border-line-input focus:border-line-input focus:bg-panel-2',
-                row.duplicateKey && 'border-warn',
-              )}
-              onDraft={(text) => {
-                onKey(row.id, text)
-                return text
-              }}
-            />
-            {row.duplicateKey ? (
-              <span
-                role="status"
-                className="mt-0.5 inline-flex items-center gap-1 text-tiny text-warn"
-              >
-                <TriangleAlert aria-hidden className="size-3" />
-                duplicate key
-              </span>
-            ) : null}
-          </div>
-        )}
+        <KeyCell row={row} readOnly={readOnly} onKey={onKey} />
       </div>
 
       <div className="min-w-0">
@@ -241,76 +175,18 @@ export function BuilderRow({
         <PinControl node={node} disabled={readOnly} onAttr={setAttr} />
       </div>
 
-      <div
-        className={cn(
-          'flex items-center justify-end gap-0.5 opacity-30 transition-ui focus-within:opacity-100 group-hover:opacity-100',
-          'max-narrow:col-start-2 max-narrow:row-start-2 max-narrow:opacity-100',
-        )}
-      >
-        <IconButton
-          aria-label={`Attributes of ${label}`}
-          title="Attributes"
-          aria-expanded={panelOpen}
-          className={cn('size-6 border-transparent bg-transparent', panelOpen && 'text-signal')}
-          onClick={() => setPanelOpen((o) => !o)}
-        >
-          <SlidersHorizontal aria-hidden className="size-3.5" />
-        </IconButton>
-        {row.type === 'object' && onSaveAsComponent ? (
-          <IconButton
-            aria-label={`Save ${label} as component`}
-            title="Save as component"
-            className="size-6 border-transparent bg-transparent"
-            disabled={readOnly}
-            onClick={() => onSaveAsComponent(row.id)}
-          >
-            <PackagePlus aria-hidden className="size-3.5" />
-          </IconButton>
-        ) : null}
-        {row.type === 'object' ? (
-          <IconButton
-            aria-label="Add field"
-            title="Add field"
-            className="size-6 border-transparent bg-transparent"
-            disabled={readOnly}
-            onClick={() => onAdd(row.id)}
-          >
-            <Plus aria-hidden className="size-3.5" />
-          </IconButton>
-        ) : null}
-        {row.kind === 'field' ? (
-          <IconButton
-            aria-label="Remove field"
-            title="Remove field"
-            className="size-6 border-transparent bg-transparent hover:text-bad"
-            disabled={readOnly}
-            onClick={() => onRemove(row.id)}
-          >
-            <X aria-hidden className="size-3.5" />
-          </IconButton>
-        ) : null}
-      </div>
+      <RowActions
+        row={row}
+        label={label}
+        readOnly={readOnly}
+        panelOpen={panelOpen}
+        onTogglePanel={() => setPanelOpen((o) => !o)}
+        onAdd={onAdd}
+        onRemove={onRemove}
+        onSaveAsComponent={onSaveAsComponent}
+      />
 
-      {drop ? (
-        <span
-          aria-hidden
-          data-drop-indicator={drop.zone}
-          data-ok={drop.ok}
-          className={cn(
-            'pointer-events-none absolute inset-x-0',
-            drop.zone === 'before' && 'top-0 h-0.5',
-            drop.zone === 'after' && 'bottom-0 h-0.5',
-            drop.zone === 'inside' && 'inset-y-0 rounded-sm border-2',
-            drop.zone === 'inside'
-              ? drop.ok
-                ? 'border-signal'
-                : 'border-bad'
-              : drop.ok
-                ? 'bg-signal'
-                : 'bg-bad',
-          )}
-        />
-      ) : null}
+      {drop ? <DropIndicator {...drop} /> : null}
       {extraKeys.length > 0 ? (
         <div
           data-testid="extra-attributes"
@@ -322,5 +198,194 @@ export function BuilderRow({
       ) : null}
       {panelOpen ? <AttributePanel node={node} disabled={readOnly} onAttr={setAttr} /> : null}
     </div>
+  )
+}
+
+type Drag = ReturnType<typeof useDraggable>
+
+/** The drag handle and the expand arrow: two 24px targets with no gap (WCAG 2.5.8, ADR 0022). */
+function RowHandles({
+  row,
+  label,
+  canDrag,
+  drag,
+  onToggle,
+}: {
+  row: VisibleRow
+  label: string
+  canDrag: boolean
+  drag: Drag
+  onToggle: (id: string) => void
+}) {
+  return (
+    <div className="-ml-1 flex shrink-0 items-center">
+      {row.kind === 'field' ? (
+        <button
+          type="button"
+          ref={drag.setActivatorNodeRef}
+          aria-label={`Drag ${label}`}
+          title="Drag to reorder (Alt+Arrow keys also move the row)"
+          disabled={!canDrag}
+          tabIndex={-1}
+          {...drag.listeners}
+          className="grid size-6 shrink-0 cursor-grab touch-none place-items-center text-ink-3 hover:text-ink disabled:invisible"
+        >
+          <GripVertical aria-hidden className="size-3" />
+        </button>
+      ) : (
+        <span aria-hidden className="size-6 shrink-0" />
+      )}
+      {row.isContainer ? (
+        <button
+          type="button"
+          aria-label={`${row.expanded ? 'Collapse' : 'Expand'} ${label}`}
+          aria-expanded={row.expanded}
+          onClick={() => onToggle(row.id)}
+          className="group/twist grid size-6 shrink-0 place-items-center text-ink-3 hover:text-ink"
+        >
+          <span className="grid size-4 place-items-center rounded-xs transition-ui group-hover/twist:bg-panel-3">
+            {row.expanded ? (
+              <ChevronDown aria-hidden className="size-3" />
+            ) : (
+              <ChevronRight aria-hidden className="size-3" />
+            )}
+          </span>
+        </button>
+      ) : (
+        <span aria-hidden className="size-6 shrink-0" />
+      )}
+    </div>
+  )
+}
+
+/** The field-name input (or the fixed `[ item ]` label of an array's item row). */
+function KeyCell({
+  row,
+  readOnly,
+  onKey,
+}: {
+  row: VisibleRow
+  readOnly: boolean
+  onKey: (id: string, key: string) => void
+}) {
+  return row.kind === 'item' ? (
+    <span className="mono inline-block shrink-0 rounded-sm border border-dashed border-line-strong px-2 py-1.25 text-small text-ink-3">
+      [ item ]
+    </span>
+  ) : (
+    <div className="min-w-16 flex-1">
+      <DraftInput
+        aria-label="Field name"
+        data-node-input={row.id}
+        aria-invalid={row.duplicateKey || undefined}
+        value={row.key ?? ''}
+        disabled={readOnly}
+        className={cn(
+          'border-transparent bg-transparent py-1.25 text-control hover:border-line-input focus:border-line-input focus:bg-panel-2',
+          row.duplicateKey && 'border-warn',
+        )}
+        onDraft={(text) => {
+          onKey(row.id, text)
+          return text
+        }}
+      />
+      {row.duplicateKey ? (
+        <span role="status" className="mt-0.5 inline-flex items-center gap-1 text-tiny text-warn">
+          <TriangleAlert aria-hidden className="size-3" />
+          duplicate key
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+/** Attributes, save-as-component, add-field and remove buttons; the column is a fixed width. */
+function RowActions({
+  row,
+  label,
+  readOnly,
+  panelOpen,
+  onTogglePanel,
+  onAdd,
+  onRemove,
+  onSaveAsComponent,
+}: {
+  row: VisibleRow
+  label: string
+  readOnly: boolean
+  panelOpen: boolean
+  onTogglePanel: () => void
+  onAdd: (id: string) => void
+  onRemove: (id: string) => void
+  onSaveAsComponent?: ((id: string) => void) | undefined
+}) {
+  return (
+    <div
+      className={cn(
+        'flex items-center justify-end gap-0.5 opacity-30 transition-ui focus-within:opacity-100 group-hover:opacity-100',
+        'max-narrow:col-start-2 max-narrow:row-start-2 max-narrow:opacity-100',
+      )}
+    >
+      <IconButton
+        aria-label={`Attributes of ${label}`}
+        title="Attributes"
+        aria-expanded={panelOpen}
+        className={cn('size-6 border-transparent bg-transparent', panelOpen && 'text-signal')}
+        onClick={onTogglePanel}
+      >
+        <SlidersHorizontal aria-hidden className="size-3.5" />
+      </IconButton>
+      {row.type === 'object' && onSaveAsComponent ? (
+        <IconButton
+          aria-label={`Save ${label} as component`}
+          title="Save as component"
+          className="size-6 border-transparent bg-transparent"
+          disabled={readOnly}
+          onClick={() => onSaveAsComponent(row.id)}
+        >
+          <PackagePlus aria-hidden className="size-3.5" />
+        </IconButton>
+      ) : null}
+      {row.type === 'object' ? (
+        <IconButton
+          aria-label="Add field"
+          title="Add field"
+          className="size-6 border-transparent bg-transparent"
+          disabled={readOnly}
+          onClick={() => onAdd(row.id)}
+        >
+          <Plus aria-hidden className="size-3.5" />
+        </IconButton>
+      ) : null}
+      {row.kind === 'field' ? (
+        <IconButton
+          aria-label="Remove field"
+          title="Remove field"
+          className="size-6 border-transparent bg-transparent hover:text-bad"
+          disabled={readOnly}
+          onClick={() => onRemove(row.id)}
+        >
+          <X aria-hidden className="size-3.5" />
+        </IconButton>
+      ) : null}
+    </div>
+  )
+}
+
+/** Where a dragged row would land: a line before/after this row, or an outline for "inside". */
+function DropIndicator({ zone, ok }: { zone: DropZone; ok: boolean }) {
+  return (
+    <span
+      aria-hidden
+      data-drop-indicator={zone}
+      data-ok={ok}
+      className={cn(
+        'pointer-events-none absolute inset-x-0',
+        zone === 'before' && 'top-0 h-0.5',
+        zone === 'after' && 'bottom-0 h-0.5',
+        zone === 'inside' && 'inset-y-0 rounded-sm border-2',
+        zone === 'inside' ? (ok ? 'border-signal' : 'border-bad') : ok ? 'bg-signal' : 'bg-bad',
+      )}
+    />
   )
 }
