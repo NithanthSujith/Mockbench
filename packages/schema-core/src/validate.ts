@@ -41,145 +41,163 @@ function add(ctx: Ctx, path: Path, code: IssueCode, message: string): void {
   ctx.issues.push({ path, code, message })
 }
 
-function checkNode(node: unknown, path: Path, depth: number, ctx: Ctx): void {
-  if (ctx.stop) return
+type NodeObj = Record<string, unknown>
+type Checker = (node: NodeObj, path: Path, depth: number, ctx: Ctx) => void
+
+/** The node's type when the node is well-formed enough to check further, else null (issue added). */
+function nodeType(node: unknown, path: Path, depth: number, ctx: Ctx): string | null {
   if (!isObj(node)) {
     add(ctx, path, 'invalid_type', 'Expected a node object')
-    return
+    return null
   }
   ctx.nodes += 1
   if (ctx.nodes > LIMITS.maxNodes) {
     add(ctx, path, 'node_limit_exceeded', `A schema may have at most ${LIMITS.maxNodes} nodes`)
     ctx.stop = true
-    return
+    return null
   }
   if (depth > LIMITS.maxDepth) {
     add(ctx, path, 'depth_exceeded', `Nesting is deeper than ${LIMITS.maxDepth} levels`)
-    return
+    return null
   }
-
   const type = node.type
   if (typeof type !== 'string') {
     add(ctx, [...path, 'type'], 'invalid_type', 'Node type must be a string')
-    return
+    return null
   }
   if (!NODE_TYPE_SET.has(type)) {
     add(ctx, [...path, 'type'], 'unknown_node_type', `Unknown node type "${type}"`)
-    return
+    return null
   }
+  return type
+}
 
+/** Attributes every node type may carry. */
+function checkCommonAttrs(node: NodeObj, path: Path, ctx: Ctx): void {
   if ('nullable' in node && typeof node.nullable !== 'boolean')
     add(ctx, [...path, 'nullable'], 'invalid_type', 'nullable must be a boolean')
   if ('description' in node && typeof node.description !== 'string')
     add(ctx, [...path, 'description'], 'invalid_type', 'description must be a string')
   if ('fixed' in node && !isJson(node.fixed))
     add(ctx, [...path, 'fixed'], 'invalid_type', 'fixed must be a JSON value')
-  if ('examples' in node) {
-    if (!Array.isArray(node.examples))
-      add(ctx, [...path, 'examples'], 'invalid_type', 'examples must be an array')
-    else
-      node.examples.forEach((e, i) => {
-        if (!isJson(e))
-          add(ctx, [...path, 'examples', i], 'invalid_type', 'examples must hold JSON values')
-      })
+  if (!('examples' in node)) return
+  if (!Array.isArray(node.examples)) {
+    add(ctx, [...path, 'examples'], 'invalid_type', 'examples must be an array')
+    return
   }
+  node.examples.forEach((e, i) => {
+    if (!isJson(e))
+      add(ctx, [...path, 'examples', i], 'invalid_type', 'examples must hold JSON values')
+  })
+}
 
-  switch (type) {
-    case 'number':
-    case 'integer': {
-      let ok = true
-      for (const k of ['min', 'max'] as const) {
-        if (k in node && !isFiniteNumber(node[k])) {
-          add(ctx, [...path, k], 'invalid_type', `${k} must be a finite number`)
-          ok = false
-        }
-      }
-      if (ok && isFiniteNumber(node.min) && isFiniteNumber(node.max) && node.min > node.max)
-        add(ctx, path, 'min_greater_than_max', 'min is greater than max')
-      break
+const checkRange: Checker = (node, path, _depth, ctx) => {
+  let ok = true
+  for (const k of ['min', 'max'] as const) {
+    if (k in node && !isFiniteNumber(node[k])) {
+      add(ctx, [...path, k], 'invalid_type', `${k} must be a finite number`)
+      ok = false
     }
-    case 'enum': {
-      const values = node.values
-      if (!Array.isArray(values) || values.length === 0) {
-        add(ctx, [...path, 'values'], 'enum_empty', 'An enum needs at least one value')
-        break
-      }
-      if (values.length > LIMITS.maxEnumValues)
-        add(
-          ctx,
-          [...path, 'values'],
-          'node_limit_exceeded',
-          `An enum may have at most ${LIMITS.maxEnumValues} values`,
-        )
-      values.forEach((v, i) => {
-        const ok = typeof v === 'string' || typeof v === 'boolean' || isFiniteNumber(v)
-        if (!ok)
-          add(
-            ctx,
-            [...path, 'values', i],
-            'invalid_type',
-            'Enum values must be string, number or boolean',
-          )
-      })
-      break
-    }
-    case 'object': {
-      const fields = node.fields
-      if (!Array.isArray(fields)) {
-        add(ctx, [...path, 'fields'], 'missing_fields', 'An object needs a fields array')
-        break
-      }
-      const seen = new Set<string>()
-      fields.forEach((f: unknown, i) => {
-        const fp = [...path, 'fields', i]
-        if (!isObj(f)) {
-          add(ctx, fp, 'invalid_type', 'A field must be { key, node }')
-          return
-        }
-        const key = f.key
-        if (typeof key !== 'string')
-          add(ctx, [...fp, 'key'], 'invalid_type', 'A field key must be a string')
-        else if (key === '') add(ctx, [...fp, 'key'], 'empty_key', 'A field key may not be empty')
-        else if (key === '__proto__')
-          add(ctx, [...fp, 'key'], 'forbidden_key', 'The key "__proto__" is not allowed')
-        else if (key.length > LIMITS.maxKeyLength)
-          add(
-            ctx,
-            [...fp, 'key'],
-            'node_limit_exceeded',
-            `A key may be at most ${LIMITS.maxKeyLength} characters`,
-          )
-        else if (seen.has(key)) add(ctx, [...fp, 'key'], 'duplicate_key', `Duplicate key "${key}"`)
-        else seen.add(key)
-        checkNode(f.node, [...fp, 'node'], depth + 1, ctx)
-      })
-      break
-    }
-    case 'array': {
-      if ('count' in node) {
-        const c = node.count
-        if (!Number.isInteger(c) || (c as number) < 0)
-          add(ctx, [...path, 'count'], 'invalid_type', 'count must be a non-negative integer')
-        else if ((c as number) > LIMITS.maxArrayCount)
-          add(
-            ctx,
-            [...path, 'count'],
-            'array_count_exceeded',
-            `count may be at most ${LIMITS.maxArrayCount}`,
-          )
-      }
-      if (node.items === undefined)
-        add(ctx, [...path, 'items'], 'missing_items', 'An array needs an items node')
-      else checkNode(node.items, [...path, 'items'], depth + 1, ctx)
-      break
-    }
-    case 'ref':
-      if (typeof node.name !== 'string' || node.name === '')
-        add(ctx, [...path, 'name'], 'invalid_type', 'A ref needs a component name')
-      break
-    default:
-      break
   }
+  if (ok && isFiniteNumber(node.min) && isFiniteNumber(node.max) && node.min > node.max)
+    add(ctx, path, 'min_greater_than_max', 'min is greater than max')
+}
+
+const checkEnum: Checker = (node, path, _depth, ctx) => {
+  const values = node.values
+  if (!Array.isArray(values) || values.length === 0) {
+    add(ctx, [...path, 'values'], 'enum_empty', 'An enum needs at least one value')
+    return
+  }
+  if (values.length > LIMITS.maxEnumValues)
+    add(
+      ctx,
+      [...path, 'values'],
+      'node_limit_exceeded',
+      `An enum may have at most ${LIMITS.maxEnumValues} values`,
+    )
+  values.forEach((v, i) => {
+    const ok = typeof v === 'string' || typeof v === 'boolean' || isFiniteNumber(v)
+    if (!ok)
+      add(
+        ctx,
+        [...path, 'values', i],
+        'invalid_type',
+        'Enum values must be string, number or boolean',
+      )
+  })
+}
+
+/** Checks one field key; a valid, unseen key is added to `seen`. */
+function checkFieldKey(key: unknown, path: Path, seen: Set<string>, ctx: Ctx): void {
+  if (typeof key !== 'string') add(ctx, path, 'invalid_type', 'A field key must be a string')
+  else if (key === '') add(ctx, path, 'empty_key', 'A field key may not be empty')
+  else if (key === '__proto__')
+    add(ctx, path, 'forbidden_key', 'The key "__proto__" is not allowed')
+  else if (key.length > LIMITS.maxKeyLength)
+    add(ctx, path, 'node_limit_exceeded', `A key may be at most ${LIMITS.maxKeyLength} characters`)
+  else if (seen.has(key)) add(ctx, path, 'duplicate_key', `Duplicate key "${key}"`)
+  else seen.add(key)
+}
+
+const checkObject: Checker = (node, path, depth, ctx) => {
+  const fields = node.fields
+  if (!Array.isArray(fields)) {
+    add(ctx, [...path, 'fields'], 'missing_fields', 'An object needs a fields array')
+    return
+  }
+  const seen = new Set<string>()
+  fields.forEach((f: unknown, i) => {
+    const fp = [...path, 'fields', i]
+    if (!isObj(f)) {
+      add(ctx, fp, 'invalid_type', 'A field must be { key, node }')
+      return
+    }
+    checkFieldKey(f.key, [...fp, 'key'], seen, ctx)
+    checkNode(f.node, [...fp, 'node'], depth + 1, ctx)
+  })
+}
+
+const checkArray: Checker = (node, path, depth, ctx) => {
+  if ('count' in node) {
+    const c = node.count
+    if (!Number.isInteger(c) || (c as number) < 0)
+      add(ctx, [...path, 'count'], 'invalid_type', 'count must be a non-negative integer')
+    else if ((c as number) > LIMITS.maxArrayCount)
+      add(
+        ctx,
+        [...path, 'count'],
+        'array_count_exceeded',
+        `count may be at most ${LIMITS.maxArrayCount}`,
+      )
+  }
+  if (node.items === undefined)
+    add(ctx, [...path, 'items'], 'missing_items', 'An array needs an items node')
+  else checkNode(node.items, [...path, 'items'], depth + 1, ctx)
+}
+
+const checkRef: Checker = (node, path, _depth, ctx) => {
+  if (typeof node.name !== 'string' || node.name === '')
+    add(ctx, [...path, 'name'], 'invalid_type', 'A ref needs a component name')
+}
+
+/** Type-specific checks; types not listed have none beyond the common attributes. */
+const TYPE_CHECKS: Partial<Record<string, Checker>> = {
+  number: checkRange,
+  integer: checkRange,
+  enum: checkEnum,
+  object: checkObject,
+  array: checkArray,
+  ref: checkRef,
+}
+
+function checkNode(node: unknown, path: Path, depth: number, ctx: Ctx): void {
+  if (ctx.stop) return
+  const type = nodeType(node, path, depth, ctx)
+  if (type === null) return
+  const obj = node as NodeObj
+  checkCommonAttrs(obj, path, ctx)
+  TYPE_CHECKS[type]?.(obj, path, depth, ctx)
 }
 
 // ---------------------------------------------------------------------------

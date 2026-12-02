@@ -83,6 +83,27 @@ class LimitStop extends Error {}
 const isObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v)
 
+/** Every key seen across `objs`, in first-seen order, with all the values seen for each. */
+function collectKeys(objs: Record<string, unknown>[]): {
+  keyOrder: string[]
+  seen: Map<string, unknown[]>
+} {
+  const keyOrder: string[] = []
+  const seen = new Map<string, unknown[]>()
+  for (const o of objs) {
+    for (const k of Object.keys(o)) {
+      let bucket = seen.get(k)
+      if (!bucket) {
+        bucket = []
+        seen.set(k, bucket)
+        keyOrder.push(k)
+      }
+      bucket.push(o[k])
+    }
+  }
+  return { keyOrder, seen }
+}
+
 /**
  * Walks a sample JSON value and guesses a MockSchema node per value (DESIGN § Inferring a schema).
  * A starting point, not an answer: every guess that the sample cannot settle comes back as a warning.
@@ -98,6 +119,52 @@ export function inferSchema(sample: unknown): InferResult {
   }
   const count = (): void => {
     if (++nodes > LIMITS.maxNodes) throw new LimitStop(`more than ${LIMITS.maxNodes} nodes`)
+  }
+
+  /** One object node from every sampled object at this position: the union of their keys. */
+  const inferObject = (objs: Record<string, unknown>[], path: string, depth: number): MockNode => {
+    const { keyOrder, seen } = collectKeys(objs)
+    const shapes = new Set(objs.map((o) => Object.keys(o).sort().join('\u0000')))
+    if (objs.length > 1 && shapes.size > 1) {
+      warn(path, 'mixed_array_shapes', 'Elements have different keys; used the union of all keys.')
+    }
+    const fields: FieldEntry[] = []
+    for (const k of keyOrder) {
+      const childPath = `${path}.${k}`
+      if (k === '' || k === '__proto__' || k.length > LIMITS.maxKeyLength) {
+        warn(
+          childPath,
+          'invalid_key',
+          `Skipped a key MockSchema cannot hold (${JSON.stringify(k.slice(0, 40))}).`,
+        )
+        continue
+      }
+      const bucket = seen.get(k) as unknown[]
+      const child = inferMany(bucket, childPath, depth + 1, childPath)
+      if (bucket.length < objs.length) {
+        child.nullable = true
+        warn(childPath, 'optional_key', 'Key is missing from some elements; marked nullable.')
+      }
+      fields.push({ key: k, node: child })
+    }
+    return { type: 'object', fields }
+  }
+
+  /** An array node from the first sampled array; its items are inferred from all its elements. */
+  const inferArray = (arr: unknown[], path: string, depth: number): MockNode => {
+    if (arr.length > LIMITS.maxArrayCount)
+      throw new LimitStop(`an array longer than ${LIMITS.maxArrayCount}`)
+    const itemsPath = `${path}[*]`
+    if (arr.length === 0) {
+      warn(path, 'empty_array', 'Empty array: item type unknown; defaulted to string.')
+      count()
+      return { type: 'array', count: 0, items: { type: 'string' } }
+    }
+    return {
+      type: 'array',
+      count: arr.length,
+      items: inferMany(arr, itemsPath, depth + 1, itemsPath),
+    }
   }
 
   /** Infers one node from `values`: all the samples seen at this position (one, or the elements of an array). */
@@ -128,64 +195,9 @@ export function inferSchema(sample: unknown): InferResult {
     let node: MockNode
 
     if (kindOf(first) === 'object') {
-      const objs = present.filter(isObject)
-      const keyOrder: string[] = []
-      const seen = new Map<string, unknown[]>()
-      for (const o of objs) {
-        for (const k of Object.keys(o)) {
-          let bucket = seen.get(k)
-          if (!bucket) {
-            bucket = []
-            seen.set(k, bucket)
-            keyOrder.push(k)
-          }
-          bucket.push(o[k])
-        }
-      }
-      const shapes = new Set(objs.map((o) => Object.keys(o).sort().join('\u0000')))
-      if (objs.length > 1 && shapes.size > 1) {
-        warn(
-          path,
-          'mixed_array_shapes',
-          'Elements have different keys; used the union of all keys.',
-        )
-      }
-      const fields: FieldEntry[] = []
-      for (const k of keyOrder) {
-        const childPath = `${path}.${k}`
-        if (k === '' || k === '__proto__' || k.length > LIMITS.maxKeyLength) {
-          warn(
-            childPath,
-            'invalid_key',
-            `Skipped a key MockSchema cannot hold (${JSON.stringify(k.slice(0, 40))}).`,
-          )
-          continue
-        }
-        const bucket = seen.get(k) as unknown[]
-        const child = inferMany(bucket, childPath, depth + 1, childPath)
-        if (bucket.length < objs.length) {
-          child.nullable = true
-          warn(childPath, 'optional_key', 'Key is missing from some elements; marked nullable.')
-        }
-        fields.push({ key: k, node: child })
-      }
-      node = { type: 'object', fields }
+      node = inferObject(present.filter(isObject), path, depth)
     } else if (kindOf(first) === 'array') {
-      const arr = first as unknown[]
-      if (arr.length > LIMITS.maxArrayCount)
-        throw new LimitStop(`an array longer than ${LIMITS.maxArrayCount}`)
-      const itemsPath = `${path}[*]`
-      if (arr.length === 0) {
-        warn(path, 'empty_array', 'Empty array: item type unknown; defaulted to string.')
-        count()
-        node = { type: 'array', count: 0, items: { type: 'string' } }
-      } else {
-        node = {
-          type: 'array',
-          count: arr.length,
-          items: inferMany(arr, itemsPath, depth + 1, itemsPath),
-        }
-      }
+      node = inferArray(first as unknown[], path, depth)
     } else if (kindOf(first) === 'string') {
       node = { type: stringType(first as string) }
     } else if (kindOf(first) === 'boolean') {

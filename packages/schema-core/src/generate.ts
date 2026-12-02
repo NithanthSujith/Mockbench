@@ -150,6 +150,43 @@ function realisticValue(
 }
 
 /**
+ * Step 5 of the frozen rules in deterministic mode: the per-type value for ordinal `n` of key `k`.
+ * `projectId` and `ptr` only seed the UUID v5 name, so uuids differ per project and position.
+ */
+function deterministicValue(
+  node: MockNode,
+  k: string,
+  n: number,
+  projectId: string,
+  ptr: string,
+): string | number | boolean | null {
+  switch (node.type) {
+    case 'string':
+      return `${k}-${n}`
+    case 'email':
+      return `${k}-${n}@example.com`
+    case 'url':
+      return `https://example.com/${k}-${n}`
+    case 'integer':
+      return rangeValue(n, node, false)
+    case 'number':
+      return rangeValue(n, node, true)
+    case 'boolean':
+      return n % 2 === 1
+    case 'uuid':
+      return uuidv5(UUID_NAMESPACE, `${projectId}|${ptr}|${n}`)
+    case 'date':
+      return dateString(n)
+    case 'datetime':
+      return `${dateString(n)}T00:00:00+05:30`
+    case 'phone':
+      return phoneFor(n)
+    default:
+      return null
+  }
+}
+
+/**
  * Generates the response body for `schema`. `value = f(key, type, ordinal)`; see FND-03 for the frozen rules.
  * Validates first (cheap, never expands the tree) so a schema over a limit throws `GenerationLimitError`
  * before any output is allocated.
@@ -269,40 +306,7 @@ export function generate(
       if (mode === 'random') prov = 'random'
       value = realisticValue(node, plainKey, rng)
     } else {
-      switch (node.type) {
-        case 'string':
-          value = `${k}-${n}`
-          break
-        case 'email':
-          value = `${k}-${n}@example.com`
-          break
-        case 'url':
-          value = `https://example.com/${k}-${n}`
-          break
-        case 'integer':
-          value = rangeValue(n, node, false)
-          break
-        case 'number':
-          value = rangeValue(n, node, true)
-          break
-        case 'boolean':
-          value = n % 2 === 1
-          break
-        case 'uuid':
-          value = uuidv5(UUID_NAMESPACE, `${ctx.projectId}|${ptr}|${n}`)
-          break
-        case 'date':
-          value = dateString(n)
-          break
-        case 'datetime':
-          value = `${dateString(n)}T00:00:00+05:30`
-          break
-        case 'phone':
-          value = phoneFor(n)
-          break
-        default:
-          value = null
-      }
+      value = deterministicValue(node, k, n, ctx.projectId, ptr)
     }
     parts.push(JSON.stringify(value))
     provenance[ptr] = prov

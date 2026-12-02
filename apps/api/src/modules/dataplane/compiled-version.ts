@@ -109,6 +109,123 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
 
 // ---------------------------------------------------------------------------------------------------
 
+type RouteSegment = Extract<ReturnType<typeof parseRoutePath>, { ok: true }>['segments'][number]
+
+/** The baked payload as a `routeId:caseId` -> body map; null when the version was not baked. */
+function parseBaked(bakedText: string | null): Record<string, unknown> | null {
+  if (bakedText === null) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(bakedText)
+  } catch (err) {
+    throw new CompileError(`The baked payload is not valid JSON: ${(err as Error).message}`)
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new CompileError('The baked payload must be a JSON object keyed by "routeId:caseId".')
+  }
+  return parsed as Record<string, unknown>
+}
+
+/** Validates one snapshot route and builds its compiled form (not yet in any tree). */
+function compileRoute(route: SnapshotRoute): {
+  compiled: InternalRoute
+  segments: readonly RouteSegment[]
+} {
+  const parsedPath = parseRoutePath(route.path)
+  if (!parsedPath.ok) {
+    throw new CompileError(
+      `Route ${route.method} ${route.path} has an invalid path: ${parsedPath.issues[0]?.message}`,
+    )
+  }
+  if (!METHODS.has(route.method)) {
+    throw new CompileError(`Route ${route.path} has an unsupported method "${route.method}".`)
+  }
+  if (route.cases.length === 0) {
+    throw new CompileError(`Route ${route.method} ${route.path} has no cases.`)
+  }
+  const cases: CompiledCase[] = route.cases.map((c) => ({
+    id: c.id,
+    name: c.name,
+    statusCode: c.statusCode,
+    headers: c.headers,
+    delayMs: c.delayMs,
+    isDefault: c.isDefault,
+    schema: c.schema,
+  }))
+  const segments = parsedPath.segments
+  const compiled: InternalRoute = {
+    id: route.id,
+    method: route.method,
+    path: route.path,
+    description: route.description,
+    cases,
+    defaultCase: cases.find((c) => c.isDefault) ?? (cases[0] as CompiledCase),
+    paramNames: segments.flatMap((seg) => ('static' in seg ? [] : [seg.param])),
+  }
+  return { compiled, segments }
+}
+
+/**
+ * A request path as decoded segments, with the query string, fragment and one trailing slash
+ * stripped. null when it cannot match any route: no leading slash, an empty segment ("//"), or a
+ * malformed percent-escape.
+ */
+function splitPath(rawPath: string): string[] | null {
+  let end = rawPath.length
+  for (let i = 0; i < rawPath.length; i++) {
+    const ch = rawPath.charCodeAt(i)
+    if (ch === 63 /* ? */ || ch === 35 /* # */) {
+      end = i
+      break
+    }
+  }
+  if (end === 0 || rawPath.charCodeAt(0) !== 47 /* / */) return null
+  if (end === 2 && rawPath.charCodeAt(1) === 47) return null // "//" is an empty segment
+  if (end > 1 && rawPath.charCodeAt(end - 1) === 47) end--
+
+  const segments: string[] = []
+  if (end === 1) return segments
+  let start = 1
+  for (let i = 1; i <= end; i++) {
+    if (i !== end && rawPath.charCodeAt(i) !== 47) continue
+    if (i === start) return null // empty segment ("//")
+    let seg = rawPath.slice(start, i)
+    if (seg.includes('%')) {
+      try {
+        seg = decodeURIComponent(seg)
+      } catch {
+        return null
+      }
+    }
+    segments.push(seg)
+    start = i + 1
+  }
+  return segments
+}
+
+/**
+ * A plain object (fast in V8). A param may legally be called `__proto__`: that one name is
+ * defined as an own data property so it can never reach the prototype.
+ */
+function toParams(names: readonly string[], values: readonly string[]): Record<string, string> {
+  const params: Record<string, string> = {}
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i] as string
+    const value = values[i] as string
+    if (name === '__proto__') {
+      Object.defineProperty(params, name, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    } else {
+      params[name] = value
+    }
+  }
+  return params
+}
+
 class Compiled implements CompiledVersion {
   readonly label: string
   readonly versionId: string | null
@@ -139,111 +256,15 @@ class Compiled implements CompiledVersion {
     this.presets = snapshot.presets
     this.baked = bakedText !== null
 
-    let bakedMap: Record<string, unknown> | null = null
-    if (bakedText !== null) {
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(bakedText)
-      } catch (err) {
-        throw new CompileError(`The baked payload is not valid JSON: ${(err as Error).message}`)
-      }
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new CompileError('The baked payload must be a JSON object keyed by "routeId:caseId".')
-      }
-      bakedMap = parsed as Record<string, unknown>
-    }
-
+    const bakedMap = parseBaked(bakedText)
     let nodeCount = 1
     let caseCount = 0
     for (const route of snapshot.routes) {
-      const parsedPath = parseRoutePath(route.path)
-      if (!parsedPath.ok) {
-        throw new CompileError(
-          `Route ${route.method} ${route.path} has an invalid path: ${parsedPath.issues[0]?.message}`,
-        )
-      }
-      if (!METHODS.has(route.method)) {
-        throw new CompileError(`Route ${route.path} has an unsupported method "${route.method}".`)
-      }
-      if (route.cases.length === 0) {
-        throw new CompileError(`Route ${route.method} ${route.path} has no cases.`)
-      }
-
-      const cases: CompiledCase[] = route.cases.map((c) => ({
-        id: c.id,
-        name: c.name,
-        statusCode: c.statusCode,
-        headers: c.headers,
-        delayMs: c.delayMs,
-        isDefault: c.isDefault,
-        schema: c.schema,
-      }))
-      caseCount += cases.length
-      const defaultCase = cases.find((c) => c.isDefault) ?? (cases[0] as CompiledCase)
-
-      const paramNames: string[] = []
-      const compiledRoute: InternalRoute = {
-        id: route.id,
-        method: route.method,
-        path: route.path,
-        description: route.description,
-        cases,
-        defaultCase,
-        paramNames,
-      }
-
-      // Insert into this method's tree.
-      let node = this.trees.get(route.method)
-      if (!node) {
-        node = newNode()
-        this.trees.set(route.method, node)
-        nodeCount++
-      }
-      for (const seg of parsedPath.segments) {
-        if ('static' in seg) {
-          const key = seg.static.toLowerCase()
-          node.statics ??= new Map()
-          let child = node.statics.get(key)
-          if (!child) {
-            child = newNode()
-            node.statics.set(key, child)
-            nodeCount++
-          }
-          node = child
-        } else {
-          paramNames.push(seg.param)
-          if (!node.param) {
-            node.param = newNode()
-            nodeCount++
-          }
-          node = node.param
-        }
-      }
-      if (node.route) {
-        throw new CompileError(
-          `Routes "${node.route.method} ${node.route.path}" and "${route.method} ${route.path}" collide (${normalizePath(route.path)}).`,
-        )
-      }
-      node.route = compiledRoute
+      const { compiled, segments } = compileRoute(route)
+      caseCount += compiled.cases.length
+      nodeCount += this.insert(compiled, segments)
       this.routeList.push({ method: route.method, path: route.path })
-
-      // Bodies. A 204 case sends no body, whatever was baked.
-      for (const c of cases) {
-        if (c.statusCode === 204) {
-          this.bodies.set(c, '')
-          continue
-        }
-        if (bakedMap) {
-          const key = `${route.id}:${c.id}`
-          const body = bakedMap[key]
-          if (typeof body !== 'string') {
-            throw new CompileError(
-              `The baked payload has no body for case "${c.name}" of ${route.method} ${route.path} (${key}).`,
-            )
-          }
-          this.bodies.set(c, body)
-        }
-      }
+      this.storeBodies(compiled, bakedMap)
     }
 
     // A deliberately generous estimate: JS strings can be two bytes per character, plus the tree and
@@ -257,6 +278,62 @@ class Compiled implements CompiledVersion {
       (options.snapshotBytes ?? 0)
   }
 
+  /** Adds `route` to its method's tree; returns how many tree nodes were created. */
+  private insert(route: InternalRoute, segments: readonly RouteSegment[]): number {
+    let created = 0
+    let node = this.trees.get(route.method)
+    if (!node) {
+      node = newNode()
+      this.trees.set(route.method, node)
+      created++
+    }
+    for (const seg of segments) {
+      if ('static' in seg) {
+        const key = seg.static.toLowerCase()
+        node.statics ??= new Map()
+        let child = node.statics.get(key)
+        if (!child) {
+          child = newNode()
+          node.statics.set(key, child)
+          created++
+        }
+        node = child
+      } else {
+        if (!node.param) {
+          node.param = newNode()
+          created++
+        }
+        node = node.param
+      }
+    }
+    if (node.route) {
+      throw new CompileError(
+        `Routes "${node.route.method} ${node.route.path}" and "${route.method} ${route.path}" collide (${normalizePath(route.path)}).`,
+      )
+    }
+    node.route = route
+    return created
+  }
+
+  /** A 204 case sends no body, whatever was baked; an unbaked (`random`) version stores none. */
+  private storeBodies(route: InternalRoute, bakedMap: Record<string, unknown> | null): void {
+    for (const c of route.cases) {
+      if (c.statusCode === 204) {
+        this.bodies.set(c, '')
+        continue
+      }
+      if (!bakedMap) continue
+      const key = `${route.id}:${c.id}`
+      const body = bakedMap[key]
+      if (typeof body !== 'string') {
+        throw new CompileError(
+          `The baked payload has no body for case "${c.name}" of ${route.method} ${route.path} (${key}).`,
+        )
+      }
+      this.bodies.set(c, body)
+    }
+  }
+
   routes(): { method: Method; path: string }[] {
     return this.routeList.map((r) => ({ ...r }))
   }
@@ -267,62 +344,12 @@ class Compiled implements CompiledVersion {
     const root = this.trees.get(m)
     if (!root) return null
 
-    // Strip the query string and fragment, then one trailing slash.
-    let end = rawPath.length
-    for (let i = 0; i < rawPath.length; i++) {
-      const ch = rawPath.charCodeAt(i)
-      if (ch === 63 /* ? */ || ch === 35 /* # */) {
-        end = i
-        break
-      }
-    }
-    if (end === 0 || rawPath.charCodeAt(0) !== 47 /* / */) return null
-    if (end === 2 && rawPath.charCodeAt(1) === 47) return null // "//" is an empty segment
-    if (end > 1 && rawPath.charCodeAt(end - 1) === 47) end--
-
-    // Split into decoded segments. Any empty segment, or a malformed escape, is no match.
-    const segments: string[] = []
-    if (end > 1) {
-      let start = 1
-      for (let i = 1; i <= end; i++) {
-        if (i === end || rawPath.charCodeAt(i) === 47) {
-          if (i === start) return null // empty segment ("//")
-          let seg = rawPath.slice(start, i)
-          if (seg.includes('%')) {
-            try {
-              seg = decodeURIComponent(seg)
-            } catch {
-              return null
-            }
-          }
-          segments.push(seg)
-          start = i + 1
-        }
-      }
-    }
-
+    const segments = splitPath(rawPath)
+    if (!segments) return null
     const values: string[] = []
     const route = walk(root, segments, 0, values)
     if (!route) return null
-
-    // A plain object (fast in V8). A param may legally be called `__proto__`: that one name is
-    // defined as an own data property so it can never reach the prototype.
-    const params: Record<string, string> = {}
-    for (let i = 0; i < route.paramNames.length; i++) {
-      const name = route.paramNames[i] as string
-      const value = values[i] as string
-      if (name === '__proto__') {
-        Object.defineProperty(params, name, {
-          value,
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        })
-      } else {
-        params[name] = value
-      }
-    }
-    return { route, params }
+    return { route, params: toParams(route.paramNames, values) }
   }
 
   selectCase(route: CompiledRoute, selectors: CaseSelectors): SelectResult {
