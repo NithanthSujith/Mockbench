@@ -28,6 +28,7 @@ New decisions arise under `docs/WORKFLOW.md` rule 5: stop, ask, record here, ame
 | 0020 | Release rulings: changesets, commit lint, RUN-12 dropped, password reset | accepted |
 | 0021 | Baked-size cap: 422, top 10 largest cases, fixed 64 MiB | accepted |
 | 0022 | Design audit rulings: contrast, link style, loading, layout | accepted |
+| 0023 | AI agent access: MCP at `/api/v1/mcp`, API tokens, scopes, session-only endpoints | accepted |
 
 Template:
 
