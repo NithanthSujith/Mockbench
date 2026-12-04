@@ -73,7 +73,9 @@ export function createTokenService(deps: TokenServiceDeps) {
       userId: string,
       input: IssueTokenInput,
     ): Promise<{ token: ApiToken; secret: string }> {
-      const secret = `${API_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`
+      // A random bearer value, not a user-chosen password: 256 bits of entropy, so a keyed
+      // SHA-256 (HMAC) is the right digest, exactly as for session tokens (ADR 0003).
+      const raw = `${API_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`
       const t = now()
       const scopes = TOKEN_SCOPES.filter((s) => input.scopes.includes(s))
       const row = await db.transaction(async (tx) => {
@@ -94,8 +96,8 @@ export function createTokenService(deps: TokenServiceDeps) {
           .values({
             userId,
             name: input.name,
-            prefix: secret.slice(0, PREFIX_LENGTH),
-            tokenHash: hash(secret),
+            prefix: raw.slice(0, PREFIX_LENGTH),
+            tokenHash: hash(raw),
             scopes,
             expiresAt:
               input.expiresInDays === null
@@ -106,15 +108,15 @@ export function createTokenService(deps: TokenServiceDeps) {
           .returning()
         return inserted!
       })
-      return { token: toApiToken(row), secret }
+      return { token: toApiToken(row), secret: raw }
     },
 
     /**
      * The caller behind a bearer secret, or null when it is malformed, unknown, revoked, expired, or
      * its user is deactivated. Stamps `last_used_at` at most once a minute (guarded UPDATE).
      */
-    async resolve(secret: string): Promise<AuthInfo | null> {
-      if (!SECRET_PATTERN.test(secret)) return null
+    async resolve(raw: string): Promise<AuthInfo | null> {
+      if (!SECRET_PATTERN.test(raw)) return null
       const t = now()
       const [row] = await db
         .select({
@@ -125,7 +127,7 @@ export function createTokenService(deps: TokenServiceDeps) {
         })
         .from(apiTokens)
         .innerJoin(users, eq(users.id, apiTokens.userId))
-        .where(and(eq(apiTokens.tokenHash, hash(secret)), active(t), eq(users.isActive, true)))
+        .where(and(eq(apiTokens.tokenHash, hash(raw)), active(t), eq(users.isActive, true)))
         .limit(1)
       if (!row) return null
       if (!row.lastUsedAt || t.getTime() - row.lastUsedAt.getTime() >= TOKEN_TOUCH_INTERVAL_MS) {
