@@ -1,0 +1,67 @@
+# MCP-01 — MCP router: transport, auth gate, loopback client, coverage
+
+Status: draft
+Phase: 6   Team: Core (mount in `app.ts`, dependency) + Agent (`apps/api/src/mcp/`)
+Depends on: AUTH-05
+Size: M
+
+## Goal
+`/api/v1/mcp` speaks MCP over streamable HTTP and authenticates with bearer tokens. It runs tools by calling the control plane over loopback with the caller's token, so every rule the web UI obeys applies to agents unchanged. This unit ships the frame and one tool (`whoami`). MCP-02 to MCP-04 fill in the rest. Rulings: ADR 0023 §2–3, §9–10, §13. Catalog: AGENT-ACCESS §6–§8.
+
+## In scope
+- **Dependency (main session):** `@modelcontextprotocol/sdk` in `apps/api`.
+  - Drift check first: confirm the pinned version accepts Zod 4 schemas, or convert with `z.toJSONSchema`, and record which in *Implementation notes*.
+  - Confirm it runs on Express 5 request and response objects.
+- **Mount (main session, `app.ts`):** `app.use('/api/v1/mcp', mcpRouter(deps))`, registered **before** the control-plane router, so the control plane's CSRF and cookie middleware never see MCP requests.
+- **Router, `apps/api/src/mcp/router.ts`:**
+  - Stateless streamable HTTP (a new server and transport per request, JSON responses, no session id). `GET` and `DELETE` return `405`.
+  - Middleware order: request id → bearer gate → transport → error handler.
+  - **Bearer gate:** a request without `Authorization: Bearer` gets HTTP `401` with `WWW-Authenticate: Bearer`. Cookies are never read. Token validity is not checked here; the first loopback call surfaces it. The exception is `initialize`, which calls `auth.me` once so an invalid token fails at connect time.
+- **Loopback client, `apps/api/src/mcp/client.ts`:**
+  - `call(endpointId, input)` builds method, path and body from the **registry** entry (no hand-written paths).
+  - It sends to `http://127.0.0.1:${config.port}/api/v1…`, forwarding `Authorization` and `X-Request-Id`.
+  - It parses the response with the registry's response schema.
+  - `callMock(slug, method, path, …)` exists for MCP-04.
+  - The 10 s timeout is constant.
+- **Tool frame, `apps/api/src/mcp/tool.ts`.** `defineTool({ name, title, description, input, annotations, endpoints, run })`, where `endpoints` lists the registry ids the tool reaches. It also provides:
+  - **Error mapping (AGENT-ACCESS §8):** a non-2xx response becomes `isError: true`, `{ httpStatus, error, message, details }`. A loopback `401` becomes a transport-level `401`.
+  - **Output cap:** 100 KB of serialised JSON. Past it the tool returns `{ truncated: true, hint }`.
+  - **Logging:** one pino line per call `{ plane: 'mcp', tool, tokenId, userId, outcome, ms }`. Arguments are never logged.
+  - **Project resolution:** a `project` input that is not a UUID resolves through `projects.getBySlug`.
+- **`whoami` tool** (AGENT-ACCESS §6.1). Token info comes from a new internal header the API sets on bearer-authenticated responses (`X-Mockbench-Token-Scopes`), or from `auth.me` if AUTH-05 adds token info there. Pick one at the drift check and record it here.
+- **Coverage test, `apps/api/src/mcp/__tests__/coverage.test.ts`:**
+  - Every registry endpoint id is reached by at least one tool's `endpoints`, or is in `EXCLUDED` (`apps/api/src/mcp/excluded.ts`) with a reason string.
+  - `EXCLUDED` equals AGENT-ACCESS §5.2 exactly.
+  - No tool reaches an endpoint whose `tokenScope` is `none`.
+  - The registered tool names equal the AGENT-ACCESS §6 list. This assertion is enabled once MCP-04 merges; until then it checks a subset.
+- **API-CONTRACT §5 MCP** (main session): mount path, transport mode, authentication, error mapping, and a pointer to AGENT-ACCESS.
+
+## Out of scope
+- Every tool except `whoami` (MCP-02 to MCP-04).
+- Resources and instructions (MCP-02).
+- Prompts and end-to-end tests (MCP-05).
+- Stdio transport and OAuth.
+
+## Contract
+- `POST /api/v1/mcp`: MCP streamable HTTP, stateless, bearer only.
+- `defineTool` and the loopback `client` are the internal API that MCP-02 to MCP-04 build on.
+- **New dependency:** `@modelcontextprotocol/sdk`.
+- `apps/api/src/mcp/` never imports `modules/*` (lint rule `no-restricted-imports`, added by the main session).
+
+## Acceptance criteria
+- [ ] An SDK client connecting with a valid token lists `whoami`, and calling it returns the user, workspaces with roles, token scopes and `server.version`.
+- [ ] No `Authorization` header gives `401` with `WWW-Authenticate: Bearer`. A revoked token fails at `initialize` with `401`.
+- [ ] A request carrying only a session cookie gets `401`.
+- [ ] `GET /api/v1/mcp` gives `405`.
+- [ ] A control-plane `403 insufficient_scope` surfaces as a tool error with `httpStatus: 403` and `details.required`.
+- [ ] Output over 100 KB returns `truncated: true`.
+- [ ] Each tool call logs exactly one `plane: 'mcp'` line containing `tokenId`. Its request id matches the control-plane log line of the loopback call.
+- [ ] The coverage test passes with `EXCLUDED` equal to AGENT-ACCESS §5.2, and fails when a registry endpoint is added without a mapping (a test with a fake registry entry).
+- [ ] Lint fails if `apps/api/src/mcp/` imports from `apps/api/src/modules/`.
+- [ ] `docker compose up`: from another machine on the LAN, `claude mcp add --transport http … /api/v1/mcp --header …` connects through nginx (manual check, recorded in notes).
+
+## Tests
+In-process: start the app on an ephemeral port, connect with the SDK client. FND-09 database. Coverage test, error-mapping tests, cap test.
+
+## Open questions
+- How `whoami` gets token scopes (header vs `auth.me`). Resolve at the drift check; if it needs a contract change, it goes back to AUTH-05.

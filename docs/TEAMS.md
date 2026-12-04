@@ -136,6 +136,17 @@ The contract is the point. While a dependency is unbuilt:
 | **Stubs** | Draft rows (routes/cases) → factories until Builder's CRUD merges; schema bodies → `schema-core` fixtures; project shell → standalone screen harness until BLD-04 |
 | **Done** | Publish is all-or-nothing and the snapshot is self-contained (editing a preset/component afterwards changes nothing already published); a version row can never be updated; data-plane hot path (steps 2–7 of API-CONTRACT §4.1) issues **zero** DB queries once warm — asserted by a test that fails on any query; every mock-server error carries `X-Mock-Error: true`; `OPTIONS` answered before matching; rollback takes effect on the next request without restart |
 
+### Agent (Phase 6, ADR 0023)
+
+| | |
+| --- | --- |
+| **Specs** | MCP-02, MCP-03, MCP-04 (MCP-01's tool frame with Core) |
+| **Owns** | `apps/api/src/mcp/` except its mount in `app.ts` |
+| **Endpoints** | None of its own. Its tools call the control plane and data plane over loopback, so it never imports `apps/api/src/modules/*` (lint-enforced) |
+| **Screens** | None (the tokens screen is AUTH-06) |
+| **Stubs** | Factories and `createTestSession()` plus a token from AUTH-05's issue helper |
+| **Done** | The tool list and annotations equal `docs/AGENT-ACCESS.md` §6; the coverage test passes; every tool's errors match the REST envelope for the same call |
+
 ## 4. Branches and merging
 
 - One spec = one branch `team/<team>/<spec-id>` (e.g. `team/builder/BLD-01`) = one PR into `main`. Agents work in their own git worktree.
