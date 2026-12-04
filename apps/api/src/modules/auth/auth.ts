@@ -131,13 +131,13 @@ export async function login(ctx: ApiContext, input: { body: { email: string; pas
   const ok = user ? await verifyPassword(user.passwordHash, password) : await verifyDummy(password)
   if (!user || !ok || !user.isActive) throw invalidCredentials()
 
-  if (ctx.auth) await sessions(ctx).revoke(ctx.auth.sessionId)
+  if (ctx.auth?.sessionId) await sessions(ctx).revoke(ctx.auth.sessionId)
   await startSession(ctx, user.id)
   return { status: 200 as const, body: await authState(ctx.db, user) }
 }
 
 export async function logout(ctx: ApiContext) {
-  if (ctx.auth) await sessions(ctx).revoke(ctx.auth.sessionId)
+  if (ctx.auth?.sessionId) await sessions(ctx).revoke(ctx.auth.sessionId)
   // A cookie that did not resolve was already cleared by the session step; do not clear twice.
   if (!ctx.req.sessionCookieRejected) clearSessionCookie(ctx.res, ctx.config)
   return { status: 204 as const }
@@ -155,6 +155,8 @@ export async function changePassword(
   input: { body: { currentPassword: string; newPassword: string } },
 ) {
   const { userId, sessionId } = authOf(ctx)
+  // Session only (tokenScope none): the scope step refuses every API token before this runs.
+  if (!sessionId) throw new HttpError(401, 'unauthenticated', 'Sign in to continue.')
   const [user] = await ctx.db.select().from(users).where(eq(users.id, userId))
   if (!user) throw new HttpError(401, 'unauthenticated', 'Sign in to continue.')
   if (!(await verifyPassword(user.passwordHash, input.body.currentPassword))) {

@@ -42,7 +42,7 @@ describe('uuid_v7()', () => {
       `SELECT table_name, column_default FROM information_schema.columns
        WHERE table_schema = 'public' AND column_name = 'id'`,
     )
-    expect(r.rows).toHaveLength(11)
+    expect(r.rows).toHaveLength(12)
     for (const row of r.rows) expect(row.column_default, row.table_name).toBe('uuid_v7()')
   })
 })

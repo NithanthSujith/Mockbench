@@ -40,9 +40,15 @@ describe('generateOpenApi', () => {
       operationId: 'things.get',
       tags: ['things'],
       'x-mockbench-auth': 'viewer',
+      'x-mockbench-token-scope': 'read',
     })
-    expect(get?.security).toEqual([{ mockbench_session: [] }])
-    const del = doc.paths['/things/{thingId}']?.delete as { responses: Record<string, unknown> }
+    // A session, or (ADR 0023) a bearer token when the endpoint is not session-only.
+    expect(get?.security).toEqual([{ mockbench_session: [] }, { mockbench_token: [] }])
+    const del = doc.paths['/things/{thingId}']?.delete as {
+      responses: Record<string, unknown>
+      security: unknown
+    }
+    expect(del.security).toEqual([{ mockbench_session: [] }])
     expect(Object.keys(del.responses)).toContain('204')
     expect(Object.keys(del.responses)).toContain('409')
   })

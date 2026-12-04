@@ -15,6 +15,7 @@ import type { createThing, deleteThing, fullRegistry } from './fixtures'
 const base = {
   method: 'GET',
   auth: 'session',
+  tokenScope: 'read',
   responses: { 200: z.strictObject({}) },
   errors: [],
   example: {},
@@ -81,6 +82,17 @@ describe('defineEndpoint validation', () => {
     expect(() =>
       defineEndpoint({ ...base, id: 'a.b', path: '/a', auth: 'admin' as never }),
     ).toThrow(/auth level/)
+  })
+  it('requires a known tokenScope, and never deploy on a GET (ADR 0023)', () => {
+    expect(() =>
+      defineEndpoint({ ...base, id: 'a.b', path: '/a', tokenScope: 'admin' as never }),
+    ).toThrow(/tokenScope must be one of/)
+    expect(() =>
+      defineEndpoint({ ...base, id: 'a.b', path: '/a', tokenScope: undefined as never }),
+    ).toThrow(/tokenScope must be one of/)
+    expect(() => defineEndpoint({ ...base, id: 'a.b', path: '/a', tokenScope: 'deploy' })).toThrow(
+      /cannot need the deploy scope/,
+    )
   })
   it('requires path params and the params schema to agree', () => {
     expect(() => defineEndpoint({ ...base, id: 'a.b', path: '/a/:id' })).toThrow(

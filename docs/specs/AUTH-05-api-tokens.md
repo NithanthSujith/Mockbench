@@ -1,6 +1,6 @@
 # AUTH-05 — API tokens, bearer auth and scopes
 
-Status: draft
+Status: done
 Phase: 6   Team: Core (main session: db, contract, http, access) + Auth (module)
 Depends on: AUTH-01, AUTH-02, AUTH-04, RUN-03
 Size: L
@@ -21,7 +21,7 @@ A user can create a personal API token and call the control plane with `Authoriz
     - `tokens.create`: `POST /tokens`, session, `none`. Request `{ name, scopes, expiresInDays: 30 | 90 | 365 | null }`. Response `201 { token: ApiToken, secret: string }`. Errors `409 token_limit`, `422` if `scopes` lacks `read` or has unknown or duplicate values.
     - `tokens.revoke`: `DELETE /tokens/:tokenId`, session, `none`. Returns `204`, idempotent. `404` for another user's token.
   - New type `ApiToken = { id, name, prefix, scopes, expiresAt, lastUsedAt, revokedAt, createdAt }`.
-  - New global error `403 insufficient_scope`, details `{ required: 'read' | 'draft' | 'deploy' | 'session' }`.
+  - New global error `403 insufficient_scope`, `details: [{ required: 'read' | 'draft' | 'deploy' | 'session' }]`.
   - `VersionSummary` and `Deployment` gain `viaToken: { id, name } | null`.
   - `system.instance` gains `hostname: string | null`.
 - **Config (main session).** `MOCKBENCH_HOSTNAME`: optional; hostname characters only (no scheme, port or path), at most 253 characters. `.env.example` gets a commented line.
@@ -56,19 +56,19 @@ A user can create a personal API token and call the control plane with `Authoriz
 - **No new runtime dependency.**
 
 ## Acceptance criteria
-- [ ] `tokens.create` returns the secret once. `tokens.list` never returns it or the hash. The database stores only the HMAC.
-- [ ] A bearer request to every `read` endpoint succeeds with a `read`-only token. Every `draft` endpoint gets `403 insufficient_scope` `{ required: 'draft' }`. `deploy.create` gets `{ required: 'deploy' }`. A table-driven test iterates the whole registry.
-- [ ] Every `tokenScope: none` endpoint returns `403 insufficient_scope` `{ required: 'session' }` to any token, including one with all three scopes.
-- [ ] A token held by a **viewer** with `draft` scope gets `403 forbidden` on `routes.create` (the role still applies).
-- [ ] A token can't create, list or revoke tokens.
-- [ ] Revoked, expired or unknown tokens get `401 unauthenticated` with `WWW-Authenticate: Bearer`. No cookie is cleared or set on bearer requests.
-- [ ] A bearer `POST` without `X-Mockbench-Client` succeeds. A cookie `POST` without it still gets `403 csrf_rejected`. A request with both a bearer token and a cookie is authenticated by the token only.
-- [ ] A user's 21st active token gets `409 token_limit`. A revoked or expired token frees a slot.
-- [ ] `reset-password` revokes all of the user's tokens. Another user's tokens survive.
-- [ ] Rate limit: 601 requests in a minute on one token returns `429`. A second token of the same user is unaffected.
-- [ ] Publishing and deploying with a token record `viaToken`; with a session, `viaToken: null`. Deleting the token sets the reference to null without the `versions` trigger rejecting it.
-- [ ] `system.instance.hostname` reflects `MOCKBENCH_HOSTNAME`, or is null. An invalid value fails config at startup with a clear message.
-- [ ] `pnpm contract:docs` is clean. The OpenAPI document includes `tokens.*` and the bearer security scheme.
+- [x] `tokens.create` returns the secret once. `tokens.list` never returns it or the hash. The database stores only the HMAC.
+- [x] A bearer request to every `read` endpoint succeeds with a `read`-only token. Every `draft` endpoint gets `403 insufficient_scope` with `details: [{ required: 'draft' }]`. `deploy.create` gets `[{ required: 'deploy' }]`. A table-driven test iterates the whole registry.
+- [x] Every `tokenScope: none` endpoint returns `403 insufficient_scope` with `required: 'session'` to any token, including one with all three scopes.
+- [x] A token held by a **viewer** with `draft` scope gets `403 forbidden` on `routes.create` (the role still applies).
+- [x] A token can't create, list or revoke tokens.
+- [x] Revoked, expired or unknown tokens get `401 unauthenticated` with `WWW-Authenticate: Bearer`. No cookie is cleared or set on bearer requests.
+- [x] A bearer `POST` without `X-Mockbench-Client` succeeds. A cookie `POST` without it still gets `403 csrf_rejected`. A request with both a bearer token and a cookie is authenticated by the token only.
+- [x] A user's 21st active token gets `409 token_limit`. A revoked or expired token frees a slot.
+- [x] `reset-password` revokes all of the user's tokens. Another user's tokens survive.
+- [x] Rate limit: 601 requests in a minute on one token returns `429`. A second token of the same user is unaffected.
+- [x] Publishing and deploying with a token record `viaToken`; with a session, `viaToken: null`. Deleting the token sets the reference to null without the `versions` trigger rejecting it.
+- [x] `system.instance.hostname` reflects `MOCKBENCH_HOSTNAME`, or is null. An invalid value fails config at startup with a clear message.
+- [x] `pnpm contract:docs` is clean. The OpenAPI document includes `tokens.*` and the bearer security scheme.
 
 ## Tests
 - DB tests (FND-09) for issue, resolve, revoke and expiry.
@@ -77,6 +77,28 @@ A user can create a personal API token and call the control plane with `Authoriz
 - Rate-limit keying.
 - Trigger clean-up.
 - Config parsing for `MOCKBENCH_HOSTNAME`.
+
+## Implementation notes
+- **`details` is an array.** The error envelope's `details` is always an array (API-CONTRACT §1.3), so the scope error is `details: [{ required }]`, not the bare object the draft named. ADR 0023, AGENT-ACCESS and the MCP specs were aligned.
+- **Pipeline:** `request-id → bearer → csrf → cookies → session → rate-limit → [require-session? → token-scope → json-body → …]` (`apps/api/src/http/control-plane.ts`).
+  - The bearer step answers `401` for any `Authorization` header that is not a live `Bearer mbk_…` token, including `Basic` and empty headers.
+  - For token requests the cookie step yields `{}`, so the session middleware never sees the cookie and never sets or clears one.
+- **Scope check:** `scopeAllows()` lives in `access/permissions.ts`, next to the role matrix. It runs for every endpoint, public ones included, so a token on `auth.login` gets `403` with `required: 'session'`.
+- **Token service:** `modules/auth/tokens.ts`, which also holds the `tokens.*` handlers. The auth module now owns the areas `auth` and `tokens`.
+  - The 20-token limit is checked under `SELECT … FOR UPDATE` on the user row.
+  - Scopes are stored and returned in canonical order (`read, draft, deploy`).
+- **Deactivation:** there is no deactivation endpoint yet, so it is enforced at resolve time. The token lookup joins `users.is_active = true`, so a deactivated user's tokens stop working at once, without rows changing.
+- **Migration:** `0003_api_tokens.sql` was generated by drizzle-kit, plus a hand-appended `CREATE OR REPLACE` of `versions_reject_update()`. The function allows only the set-null clean-up of `created_by` and/or `created_by_token_id`.
+- **Attribution:** `publishVersion` and `deployVersion` take an `Actor` (`{ userId, tokenId }`) or a bare user id, so existing callers and tests are unchanged.
+- **Contract docs:** every §3 table gained a **Token** column. `scripts/contract-docs-lib.mjs` compares it with `tokenScope` (`token_mismatch`). The registry rejects an endpoint without `tokenScope`, and rejects `deploy` on a `GET`.
+- **Test harness:** `t.token(userId?, { scopes, expiresInDays, name })` issues a real token, and `t.bearer(secret)` is a client that sends only `Authorization`. MCP-01 builds on both.
+- **Compose:** `docker-compose.yml` and `docker-compose.pull.yml` pass `MOCKBENCH_HOSTNAME` through. It is documented in `docs/site/environment-variables.md` and `.env.example` (commented out).
+- **Tests:**
+  - `modules/auth/tokens.test.ts` (18 cases, including the registry-wide scope matrix);
+  - `api-contract` scope-matrix and registry-validation tests;
+  - `versions-logs.test.ts` trigger cases;
+  - config cases;
+  - a `contract-docs` token-column case.
 
 ## Open questions
 - Should a token's scopes be editable after creation? Assumed no: revoke and create a new one. That keeps the audit simple.

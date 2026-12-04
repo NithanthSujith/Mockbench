@@ -28,13 +28,14 @@ After editing `.env`, run `docker compose up -d` again so the containers pick up
 | `MOCK_RATE_LIMIT` | unset | Requests per minute per client IP on the mock endpoints. Unset or empty means unlimited. Over the limit a caller gets `429 rate_limited` with a `Retry-After` header. |
 | `SESSION_TTL_DAYS` | `30` | How long a sign-in lasts. |
 | `MOCK_CACHE_MAX_MB` | `256` | Size bound, in megabytes, of the in-memory cache of deployed versions that the mock endpoints answer from. |
+| `MOCKBENCH_HOSTNAME` | unset | The stable name teammates use to reach this machine, such as `legion-pc.local` (most computers answer to `<hostname>.local` on a LAN). A bare hostname: no `http://`, port or path. The "Connect an AI agent" panel shows a URL built from it first, so saved agent configs keep working when the machine's LAN IP changes. Unset means the panel shows only the address you opened the app at. |
 
 ## Settings for unusual setups
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `TRUST_PROXY` | `1` | How many proxy hops in front of the API to trust when working out the client IP. The compose file fixes it at `1` (the web container). Only relevant when you run the API outside compose. |
-| `CONTROL_RATE_LIMIT` | `600` | Editor/API requests per minute per session (per client IP when not signed in). The compose file does not pass this variable through, so it has an effect only when you run the API outside compose or edit `docker-compose.yml`. |
+| `CONTROL_RATE_LIMIT` | `600` | Editor/API requests per minute per session or API token (per client IP when not signed in). The compose file does not pass this variable through, so it has an effect only when you run the API outside compose or edit `docker-compose.yml`. |
 | `LOGIN_RATE_LIMIT` | `10` | Sign-in and registration attempts per minute per client IP. Not passed through by the compose file either. |
 | `NODE_ENV` | `production` | `production`, `development` or `test`. The images set the production behaviour; you do not need to set it. |
 | `HOST` | `0.0.0.0` | Bind address of the API inside its container. The compose file sets it; never use a loopback address in a container. |

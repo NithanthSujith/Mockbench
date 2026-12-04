@@ -55,6 +55,7 @@ const summary = registry.endpoints.map((e) => ({
   method: e.method,
   path: e.path,
   auth: e.auth,
+  tokenScope: e.tokenScope,
   errors: e.errors,
   aliases: e.aliases ?? [],
 }))

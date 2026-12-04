@@ -53,7 +53,7 @@ Size: M
 - [ ] No `Authorization` header gives `401` with `WWW-Authenticate: Bearer`. A revoked token fails at `initialize` with `401`.
 - [ ] A request carrying only a session cookie gets `401`.
 - [ ] `GET /api/v1/mcp` gives `405`.
-- [ ] A control-plane `403 insufficient_scope` surfaces as a tool error with `httpStatus: 403` and `details.required`.
+- [ ] A control-plane `403 insufficient_scope` surfaces as a tool error with `httpStatus: 403` and `details[0].required`.
 - [ ] Output over 100 KB returns `truncated: true`.
 - [ ] Each tool call logs exactly one `plane: 'mcp'` line containing `tokenId`. Its request id matches the control-plane log line of the loopback call.
 - [ ] The coverage test passes with `EXCLUDED` equal to AGENT-ACCESS §5.2, and fails when a registry endpoint is added without a mapping (a test with a fake registry entry).

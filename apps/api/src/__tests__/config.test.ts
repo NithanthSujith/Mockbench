@@ -25,7 +25,27 @@ describe('config.ts (the only reader of the environment)', () => {
       logRetentionRows: 1000,
       mockCacheMaxMb: 256,
       sessionSecretIsPlaceholder: false,
+      hostname: null,
     })
+  })
+
+  it('MOCKBENCH_HOSTNAME (ADR 0023): a bare hostname, lowercased; anything else fails naming it', () => {
+    expect(loadConfig({ ...base, MOCKBENCH_HOSTNAME: 'Legion-PC.local' }).hostname).toBe(
+      'legion-pc.local',
+    )
+    expect(loadConfig({ ...base, MOCKBENCH_HOSTNAME: 'mockbench' }).hostname).toBe('mockbench')
+    for (const bad of [
+      'http://legion-pc.local',
+      'legion-pc.local:8080',
+      'legion-pc.local/x',
+      '-bad.local',
+      'a..b',
+      `${'a'.repeat(64)}.local`,
+    ]) {
+      expect(() => loadConfig({ ...base, MOCKBENCH_HOSTNAME: bad }), bad).toThrow(
+        /MOCKBENCH_HOSTNAME/,
+      )
+    }
   })
 
   it('reads overrides, including booleans, ints, trust proxy forms and the data-plane cap', () => {

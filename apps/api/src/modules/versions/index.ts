@@ -20,9 +20,12 @@ export const handlers: ModuleHandlers<'versions' | 'deploy' | 'deployments' | 'c
   },
 
   'versions.publish': async (ctx, { params, body }) => {
-    const { userId } = authOf(ctx)
+    const { userId, tokenId } = authOf(ctx)
     await loadProjectForUser(ctx.db, userId, params.projectId, 'editor')
-    return { status: 201, body: await publishVersion(ctx.db, params.projectId, userId, body) }
+    return {
+      status: 201,
+      body: await publishVersion(ctx.db, params.projectId, { userId, tokenId }, body),
+    }
   },
 
   'versions.get': async (ctx, { params }) => {
@@ -61,12 +64,12 @@ export const handlers: ModuleHandlers<'versions' | 'deploy' | 'deployments' | 'c
   },
 
   'deploy.create': async (ctx, { params, body }) => {
-    const { userId } = authOf(ctx)
+    const { userId, tokenId } = authOf(ctx)
     await loadProjectForUser(ctx.db, userId, params.projectId, 'editor')
     const { deployment, changed } = await deployVersion(
       ctx.db,
       params.projectId,
-      userId,
+      { userId, tokenId },
       body.versionId,
     )
     // After commit; the hook registry logs and swallows listener failures.

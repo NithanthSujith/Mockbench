@@ -32,7 +32,7 @@ Tool names, inputs and annotations exactly as in AGENT-ACCESS §6.5–6.6. No ne
 
 ## Acceptance criteria
 - [ ] Publish → `diff_versions` → `deploy_version` → `call_mock` returns the new case body. `deploy_version` to the previous version, then `call_mock`, returns the old body (rollback takes effect on the next request).
-- [ ] A token without `deploy` gets `403 insufficient_scope` `{ required: "deploy" }` from `deploy_version`, and the active version is unchanged.
+- [ ] A token without `deploy` gets `403 insufficient_scope` with `details: [{ required: "deploy" }]` from `deploy_version`, and the active version is unchanged.
 - [ ] `publish_version` on a project with an invalid case returns `publish_invalid` with `details[].caseId`, and no version is created.
 - [ ] `call_mock` with `case: "Not found"` returns that case's status. With `status: 500` it returns the first 500 case. With an unknown case name it returns `400 case_not_found` and `mockError: true`.
 - [ ] `call_mock` with path `/../api/v1/tokens`, `http://evil/x`, or a `Host` header override never leaves `/mock/<slug>/`. A test asserts the loopback URL that was built.
