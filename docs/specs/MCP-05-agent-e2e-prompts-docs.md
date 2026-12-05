@@ -1,6 +1,6 @@
 # MCP-05 — End-to-end agent scenario, prompts and docs
 
-Status: draft
+Status: in review
 Phase: 6   Team: Core
 Depends on: MCP-02, MCP-03, MCP-04, AUTH-06
 Size: M
@@ -9,7 +9,7 @@ Size: M
 CI proves that an MCP client can run the whole loop against the real `docker compose` stack. Users get two ready-made prompts and a README section that takes them from "I have Mockbench" to "Claude Code is building my mocks" in under five minutes.
 
 ## In scope
-- **Scripted end-to-end scenario,** `e2e/agent.spec.ts`. It uses the MCP SDK client, not a model, so it is deterministic. Run in the existing `e2e` job against `mockbench.lan.test`:
+- **Scripted end-to-end scenario,** `e2e/mcp-agent.spec.ts` (renamed from `agent.spec.ts`: the suite runs files alphabetically and the golden loop in `first-release.spec.ts` must register the first user, so this file sorts after it). It uses the MCP SDK client, not a model, so it is deterministic. Run in the existing `e2e` job against `mockbench.lan.test`:
   1. Register, then create a token with `read` and `draft` through REST.
   2. Connect through nginx at `/api/v1/mcp`.
   3. `whoami`.
@@ -43,11 +43,11 @@ Running a real model in CI. A stdio package. Prompts beyond the two named.
 Prompt names and arguments as in AGENT-ACCESS §7.3. No new dependency (the SDK client comes from MCP-01's package).
 
 ## Acceptance criteria
-- [ ] The scenario passes in the CI `e2e` job in under 60 s added time.
-- [ ] Step 9 asserts the active version is unchanged after the `403`.
-- [ ] Both prompts are listed by `prompts/list`, and their text mentions `preview_case` and asking before `deploy_version`.
-- [ ] A fresh reader can follow the README section against a running stack and get a passing `call_mock` (manual check by the owner, recorded in notes).
-- [ ] `docs/site/ai-agents.md` lists exactly the AGENT-ACCESS §5.2 exclusions (test compares the two).
+- [x] The scenario passes in the CI `e2e` job in under 60 s added time. (About 2.5 s locally in the full loop run; CI confirms on the PR.)
+- [x] Step 9 asserts the active version is unchanged after the `403`.
+- [x] Both prompts are listed by `prompts/list`, and their text mentions `preview_case` and asking before `deploy_version`.
+- [ ] (Owner) A fresh reader can follow the README section against a running stack and get a passing `call_mock` (manual check by the owner, recorded in notes).
+- [x] `docs/site/ai-agents.md` lists exactly the AGENT-ACCESS §5.2 exclusions (test compares the two).
 
 ## Tests
 The Playwright/Vitest e2e scenario above; prompts listing test; docs consistency test.

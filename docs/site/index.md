@@ -14,7 +14,8 @@ These pages are plain Markdown with no scripts, fonts or images loaded from anyw
 4. [Case selection and headers](case-selection-and-headers.md): choosing a case per request, the diagnostic headers, and the errors Mockbench itself returns
 5. [Environment variables](environment-variables.md): every setting, its default and meaning
 6. [Backup and restore](backup-and-restore.md): the `pgdata` volume
-7. [Examples](../../examples/README.md): three importable projects and sample payloads
+7. [Use with an AI agent](ai-agents.md): API tokens, connecting Claude Code over MCP, what an agent can and cannot do
+8. [Examples](../../examples/README.md): three importable projects and sample payloads
 
 The full design is in `docs/DESIGN.md` and the HTTP contract in `docs/API-CONTRACT.md` in the repository. Those are planning documents, not part of this guide.
 

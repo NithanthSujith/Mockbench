@@ -20,6 +20,7 @@ import { HttpError, errorBody, isHttpError } from '../http/errors'
 import type { Logger } from '../http/logger'
 import { LoopbackError, createLoopbackClient } from './client'
 import { DOC_RESOURCES, INSTRUCTIONS } from './docs'
+import { prompts } from './prompts'
 import { capOutput, makeResolveProject, runTool } from './tool'
 import type { ToolDef } from './tool'
 import { tools as defaultTools } from './tools'
@@ -170,6 +171,23 @@ export function mcpRouter(deps: McpRouterDeps): Router {
             },
           )
         },
+      )
+    }
+
+    // Prompts (AGENT-ACCESS §7.3): text only, no loopback call.
+    for (const prompt of prompts) {
+      server.registerPrompt(
+        prompt.name,
+        { title: prompt.title, description: prompt.description, argsSchema: prompt.args },
+        // The SDK validated args against argsSchema, whose fields are all strings.
+        (args) => ({
+          messages: [
+            {
+              role: 'user',
+              content: { type: 'text', text: prompt.text(args as Record<string, string>) },
+            },
+          ],
+        }),
       )
     }
 
