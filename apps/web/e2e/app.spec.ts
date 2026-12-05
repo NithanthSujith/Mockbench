@@ -34,6 +34,7 @@ test.describe('mock mode (dev:mock)', () => {
 
   const ROUTES: [string, string][] = [
     ['/w/alps/members', 'workspaces/MembersScreen'],
+    ['/account/tokens', 'auth/TokensScreen'],
     // Lands on the first route (the example project has one), so the editor is what renders.
     ['/p/billing-api', 'routes/RouteEditorScreen'],
     ['/p/billing-api/routes/r1', 'routes/RouteEditorScreen'],

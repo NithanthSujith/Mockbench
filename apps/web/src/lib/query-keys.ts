@@ -17,6 +17,9 @@ export const qk = {
   /** `system.instance`: signup open? first run? */
   instance: () => ['instance'] as const,
 
+  /** The signed-in user's API tokens (`tokens.list`). */
+  tokens: () => ['tokens'] as const,
+
   workspaces: () => ['workspaces'] as const,
   members: (workspaceId: string) => ['workspace', workspaceId, 'members'] as const,
   /** A workspace's project list. */

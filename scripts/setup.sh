@@ -4,6 +4,7 @@
 #
 #   bash scripts/setup.sh              ask for each value (press Enter to accept the suggestion)
 #   bash scripts/setup.sh --defaults   no questions: generate the secrets, keep every default
+#                                      (MOCKBENCH_HOSTNAME becomes <this machine's hostname>.local)
 #   bash scripts/setup.sh --force      overwrite an existing .env instead of leaving it alone
 #
 # Every variable is read from .env.example, so a value added there appears here automatically.
@@ -82,6 +83,15 @@ default_of() { # default_of <KEY>: the value .env.example ships for KEY
   sed -n "s/^$1=//p" .env.example | head -n 1
 }
 
+detect_hostname() { # this machine's name as <name>.local, lowercased; empty if it has none
+  local name=''
+  name=$(hostname 2>/dev/null || uname -n 2>/dev/null || true)
+  name=$(printf '%s' "$name" | cut -d. -f1 | tr '[:upper:]' '[:lower:]')
+  if printf '%s' "$name" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'; then
+    printf '%s.local' "$name"
+  fi
+}
+
 port_in_use() { # best effort: quiet and never fatal when no tool is available
   { command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":$1 "; } ||
     { command -v netstat >/dev/null 2>&1 && netstat -an 2>/dev/null | grep -Eq "[.:]$1[^0-9].*LISTEN"; }
@@ -115,6 +125,8 @@ PORT_DEFAULT=${PORT_DEFAULT:-8080}
 PORT_VALUE="$PORT_DEFAULT"
 SESSION_VALUE=''
 PG_VALUE=''
+HOSTNAME_DEFAULT=$(detect_hostname)
+HOSTNAME_VALUE="$HOSTNAME_DEFAULT"
 
 if [ "$DEFAULTS" -eq 1 ]; then
   SESSION_VALUE=$(generate)
@@ -125,7 +137,7 @@ if [ "$DEFAULTS" -eq 1 ]; then
   fi
 else
   echo
-  echo "Mockbench setup — three questions, then you are done."
+  echo "Mockbench setup — four questions, then you are done."
   echo
 
   # 1. port
@@ -154,6 +166,26 @@ else
 
   # 3. database password
   PG_VALUE=$(ask_secret 'Database password. Postgres is not published outside the compose network.')
+  echo
+
+  # 4. stable name (ADR 0023 §11): agent configs that use it survive the LAN IP changing
+  while :; do
+    if [ -n "$HOSTNAME_DEFAULT" ]; then
+      printf 'Name teammates use to reach this machine (no http:// or port; "none" skips it).\n  [Enter] keeps %s: ' "$HOSTNAME_DEFAULT"
+    else
+      printf 'Name teammates use to reach this machine (no http:// or port).\n  [Enter] skips it: '
+    fi
+    reply=''
+    read_line reply
+    reply=$(printf '%s' "${reply:-$HOSTNAME_DEFAULT}" | tr '[:upper:]' '[:lower:]')
+    case "$reply" in none) reply='' ;; esac
+    if [ -n "$reply" ] && ! printf '%s' "$reply" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'; then
+      echo "  A bare hostname such as legion-pc.local: letters, digits, dots and dashes. Try again."
+      continue
+    fi
+    HOSTNAME_VALUE="$reply"
+    break
+  done
 fi
 
 # Rewrite .env.example line by line. A shell loop (rather than sed) keeps every character of the
@@ -164,6 +196,13 @@ while IFS= read -r line || [ -n "$line" ]; do
     PORT=*) printf 'PORT=%s\n' "$PORT_VALUE" ;;
     SESSION_SECRET=*) printf 'SESSION_SECRET=%s\n' "$SESSION_VALUE" ;;
     POSTGRES_PASSWORD=*) printf 'POSTGRES_PASSWORD=%s\n' "$PG_VALUE" ;;
+    '# MOCKBENCH_HOSTNAME='* | MOCKBENCH_HOSTNAME=*)
+      if [ -n "$HOSTNAME_VALUE" ]; then
+        printf 'MOCKBENCH_HOSTNAME=%s\n' "$HOSTNAME_VALUE"
+      else
+        printf '%s\n' "$line"
+      fi
+      ;;
     *) printf '%s\n' "$line" ;;
   esac
 done <.env.example >.env
@@ -175,3 +214,6 @@ echo "Start Mockbench:"
 echo "  docker compose up"
 echo
 echo "Then open http://localhost:$PORT_VALUE and register — the first account owns the workspace."
+if [ -n "$HOSTNAME_VALUE" ]; then
+  echo "Teammates can reach it at http://$HOSTNAME_VALUE:$PORT_VALUE (MOCKBENCH_HOSTNAME in .env)."
+fi

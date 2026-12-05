@@ -75,6 +75,7 @@ describe('routeTree.gen.ts is committed and complete', () => {
     '/p/$projectSlug/presets',
     '/p/$projectSlug/logs',
     '/p/$projectSlug/settings',
+    '/account/tokens',
   ]
   const fullPaths =
     /interface FileRoutesByFullPath \{([\s\S]*?)\n\}/.exec(routeTreeSource)?.[1] ?? ''

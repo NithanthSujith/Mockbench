@@ -3,6 +3,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 #   ... -Defaults    no questions: generate the secrets, keep every default
+#                    (MOCKBENCH_HOSTNAME becomes <this machine's hostname>.local)
 #   ... -Force       overwrite an existing .env instead of leaving it alone
 #
 # The Git Bash twin is scripts/setup.sh; the two write the same file.
@@ -57,6 +58,13 @@ function Get-ExampleDefault([string]$key) {
   return $line.Line.Substring($key.Length + 1)
 }
 
+function Get-StableName {
+  # This machine's name as <name>.local, lowercased; empty if it has none.
+  $name = ("$env:COMPUTERNAME".Split('.')[0]).ToLowerInvariant()
+  if ($name -match '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$') { return "$name.local" }
+  return ''
+}
+
 function Test-PortBusy([int]$port) {
   try {
     $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction Stop
@@ -88,6 +96,8 @@ function Read-Secret([string]$prompt) {
 $portDefault = Get-ExampleDefault 'PORT'
 if ([string]::IsNullOrEmpty($portDefault)) { $portDefault = '8080' }
 $portValue = $portDefault
+$hostnameDefault = Get-StableName
+$hostnameValue = $hostnameDefault
 
 if ($Defaults -or ([System.Console]::IsInputRedirected)) {
   $sessionValue = New-Secret
@@ -98,7 +108,7 @@ if ($Defaults -or ([System.Console]::IsInputRedirected)) {
   }
 } else {
   Write-Host ''
-  Write-Host 'Mockbench setup - three questions, then you are done.'
+  Write-Host 'Mockbench setup - four questions, then you are done.'
   Write-Host ''
 
   # 1. port
@@ -125,12 +135,34 @@ if ($Defaults -or ([System.Console]::IsInputRedirected)) {
 
   # 3. database password
   $pgValue = Read-Secret 'Database password. Postgres is not published outside the compose network.'
+  Write-Host ''
+
+  # 4. stable name (ADR 0023 section 11): agent configs that use it survive the LAN IP changing
+  while ($true) {
+    if ($hostnameDefault) {
+      Write-Host 'Name teammates use to reach this machine (no http:// or port; "none" skips it).'
+      $reply = Read-Host "  [Enter] keeps $hostnameDefault"
+    } else {
+      Write-Host 'Name teammates use to reach this machine (no http:// or port).'
+      $reply = Read-Host '  [Enter] skips it'
+    }
+    if ([string]::IsNullOrWhiteSpace($reply)) { $reply = $hostnameDefault }
+    $reply = $reply.Trim().ToLowerInvariant()
+    if ($reply -eq 'none') { $reply = '' }
+    if ($reply -and ($reply -notmatch '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$')) {
+      Write-Host '  A bare hostname such as legion-pc.local: letters, digits, dots and dashes. Try again.'
+      continue
+    }
+    $hostnameValue = $reply
+    break
+  }
 }
 
 $out = foreach ($line in (Get-Content '.env.example')) {
   if ($line -match '^PORT=') { "PORT=$portValue" }
   elseif ($line -match '^SESSION_SECRET=') { "SESSION_SECRET=$sessionValue" }
   elseif ($line -match '^POSTGRES_PASSWORD=') { "POSTGRES_PASSWORD=$pgValue" }
+  elseif ($hostnameValue -and ($line -match '^(# )?MOCKBENCH_HOSTNAME=')) { "MOCKBENCH_HOSTNAME=$hostnameValue" }
   else { $line }
 }
 
@@ -148,3 +180,6 @@ Write-Host 'Start Mockbench:'
 Write-Host '  docker compose up'
 Write-Host ''
 Write-Host "Then open http://localhost:$portValue and register - the first account owns the workspace."
+if ($hostnameValue) {
+  Write-Host "Teammates can reach it at http://${hostnameValue}:$portValue (MOCKBENCH_HOSTNAME in .env)."
+}

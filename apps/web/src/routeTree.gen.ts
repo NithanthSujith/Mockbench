@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as AuthedWelcomeRouteImport } from './routes/_authed.welcome'
 import { Route as DevUiRouteImport } from './routes/[_]dev.ui'
+import { Route as AuthedAccountTokensRouteImport } from './routes/_authed.account.tokens'
 import { Route as AuthedPProjectSlugRouteImport } from './routes/_authed.p.$projectSlug'
 import { Route as AuthedWWsSlugRouteImport } from './routes/_authed.w.$wsSlug'
 import { Route as AuthedPProjectSlugIndexRouteImport } from './routes/_authed.p.$projectSlug.index'
@@ -55,6 +56,11 @@ const DevUiRoute = DevUiRouteImport.update({
   id: '/_dev/ui',
   path: '/_dev/ui',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthedAccountTokensRoute = AuthedAccountTokensRouteImport.update({
+  id: '/account/tokens',
+  path: '/account/tokens',
+  getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedPProjectSlugRoute = AuthedPProjectSlugRouteImport.update({
   id: '/p/$projectSlug',
@@ -123,6 +129,7 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/welcome': typeof AuthedWelcomeRoute
   '/_dev/ui': typeof DevUiRoute
+  '/account/tokens': typeof AuthedAccountTokensRoute
   '/p/$projectSlug': typeof AuthedPProjectSlugRouteWithChildren
   '/w/$wsSlug': typeof AuthedWWsSlugRouteWithChildren
   '/p/$projectSlug/logs': typeof AuthedPProjectSlugLogsRoute
@@ -141,6 +148,7 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/welcome': typeof AuthedWelcomeRoute
   '/_dev/ui': typeof DevUiRoute
+  '/account/tokens': typeof AuthedAccountTokensRoute
   '/p/$projectSlug/logs': typeof AuthedPProjectSlugLogsRoute
   '/p/$projectSlug/presets': typeof AuthedPProjectSlugPresetsRoute
   '/p/$projectSlug/settings': typeof AuthedPProjectSlugSettingsRoute
@@ -159,6 +167,7 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/_authed/welcome': typeof AuthedWelcomeRoute
   '/_dev/ui': typeof DevUiRoute
+  '/_authed/account/tokens': typeof AuthedAccountTokensRoute
   '/_authed/p/$projectSlug': typeof AuthedPProjectSlugRouteWithChildren
   '/_authed/w/$wsSlug': typeof AuthedWWsSlugRouteWithChildren
   '/_authed/p/$projectSlug/logs': typeof AuthedPProjectSlugLogsRoute
@@ -179,6 +188,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/welcome'
     | '/_dev/ui'
+    | '/account/tokens'
     | '/p/$projectSlug'
     | '/w/$wsSlug'
     | '/p/$projectSlug/logs'
@@ -197,6 +207,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/welcome'
     | '/_dev/ui'
+    | '/account/tokens'
     | '/p/$projectSlug/logs'
     | '/p/$projectSlug/presets'
     | '/p/$projectSlug/settings'
@@ -214,6 +225,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/_authed/welcome'
     | '/_dev/ui'
+    | '/_authed/account/tokens'
     | '/_authed/p/$projectSlug'
     | '/_authed/w/$wsSlug'
     | '/_authed/p/$projectSlug/logs'
@@ -278,6 +290,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/_dev/ui'
       preLoaderRoute: typeof DevUiRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authed/account/tokens': {
+      id: '/_authed/account/tokens'
+      path: '/account/tokens'
+      fullPath: '/account/tokens'
+      preLoaderRoute: typeof AuthedAccountTokensRouteImport
+      parentRoute: typeof AuthedRoute
     }
     '/_authed/p/$projectSlug': {
       id: '/_authed/p/$projectSlug'
@@ -412,12 +431,14 @@ const AuthedWWsSlugRouteWithChildren = AuthedWWsSlugRoute._addFileChildren(
 
 interface AuthedRouteChildren {
   AuthedWelcomeRoute: typeof AuthedWelcomeRoute
+  AuthedAccountTokensRoute: typeof AuthedAccountTokensRoute
   AuthedPProjectSlugRoute: typeof AuthedPProjectSlugRouteWithChildren
   AuthedWWsSlugRoute: typeof AuthedWWsSlugRouteWithChildren
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedWelcomeRoute: AuthedWelcomeRoute,
+  AuthedAccountTokensRoute: AuthedAccountTokensRoute,
   AuthedPProjectSlugRoute: AuthedPProjectSlugRouteWithChildren,
   AuthedWWsSlugRoute: AuthedWWsSlugRouteWithChildren,
 }
