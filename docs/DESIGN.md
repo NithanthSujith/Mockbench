@@ -512,6 +512,7 @@ A single-page app, built by Vite into static files, served by nginx. The one unu
 | `/p/$projectSlug/presets` | Preset editor |
 | `/p/$projectSlug/logs` | Request log |
 | `/p/$projectSlug/settings` | Project settings |
+| `/account/tokens` ⁺ | API tokens: create (one-time secret reveal), list, revoke; the "Connect an AI agent" panel (AUTH-06, ADR 0023) |
 
 Use TanStack Router's loaders to prefetch into the Query cache, and its `beforeLoad` for the auth redirect so an unauthenticated user never renders a protected shell. Keep the selected case in the URL rather than component state — it makes every state in the editor linkable, which is worth more than it costs.
 

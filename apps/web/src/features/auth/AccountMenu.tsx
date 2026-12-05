@@ -8,11 +8,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../components/ui'
 import type { Session } from './session'
 
-/** Topbar account slot: the signed-in email and Sign out. */
+/** Topbar account slot: the signed-in email, API tokens and Sign out. */
 export function AccountMenu() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -41,6 +42,10 @@ export function AccountMenu() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>{session?.user.email}</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => void navigate({ to: '/account/tokens' })}>
+          API tokens
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut()}>Sign out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

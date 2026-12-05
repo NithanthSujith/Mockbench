@@ -152,9 +152,18 @@ cmd_setup() {
     fail "POSTGRES_PASSWORD is ${#pg} characters or repeats the session secret"
   fi
 
+  # AUTH-06: the stable name teammates use, <this machine's hostname>.local by default.
+  want_host="$(hostname | cut -d. -f1 | tr '[:upper:]' '[:lower:]').local"
+  got_host="$(sed -n 's/^MOCKBENCH_HOSTNAME=//p' "$tmp/.env" | head -n 1)"
+  if [ "$got_host" = "$want_host" ]; then
+    pass "setup.sh --defaults writes MOCKBENCH_HOSTNAME=${want_host}"
+  else
+    fail "MOCKBENCH_HOSTNAME is '${got_host}', expected '${want_host}'"
+  fi
+
   # Every other variable must survive the rewrite untouched.
-  if diff <(grep -vE '^(SESSION_SECRET|POSTGRES_PASSWORD|PORT)=' "$tmp/.env.example") \
-    <(grep -vE '^(SESSION_SECRET|POSTGRES_PASSWORD|PORT)=' "$tmp/.env") >/dev/null; then
+  skip='^(SESSION_SECRET|POSTGRES_PASSWORD|PORT|MOCKBENCH_HOSTNAME|# MOCKBENCH_HOSTNAME)='
+  if diff <(grep -vE "$skip" "$tmp/.env.example") <(grep -vE "$skip" "$tmp/.env") >/dev/null; then
     pass "every other line of .env.example is carried over unchanged"
   else
     fail "setup.sh altered lines it should have copied verbatim"
@@ -165,6 +174,23 @@ cmd_setup() {
     pass "a second run leaves an existing .env alone"
   else
     fail "a second run overwrote an existing .env"
+  fi
+
+  # Interactive mode needs a terminal: util-linux `script` gives the answers one.
+  # Answers: port, session secret (Enter generates), database password (Enter), stable name.
+  if command -v script >/dev/null 2>&1 && script --version 2>/dev/null | grep -q util-linux; then
+    rc=0
+    (cd "$tmp" && printf '18555\n\n\nLab-Box.local\n' |
+      script -qec 'bash setup.sh --force' /dev/null >/dev/null 2>&1) || rc=$?
+    got_host="$(sed -n 's/^MOCKBENCH_HOSTNAME=//p' "$tmp/.env" | head -n 1)"
+    got_port="$(sed -n 's/^PORT=//p' "$tmp/.env" | head -n 1)"
+    if [ "$rc" = "0" ] && [ "$got_host" = "lab-box.local" ] && [ "$got_port" = "18555" ]; then
+      pass "interactive setup.sh writes the typed name, lowercased, as MOCKBENCH_HOSTNAME"
+    else
+      fail "interactive setup.sh (exit ${rc}) wrote MOCKBENCH_HOSTNAME='${got_host}' PORT='${got_port}'"
+    fi
+  else
+    echo "  (skipped the interactive run: util-linux 'script' is not installed)"
   fi
 }
 
