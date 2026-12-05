@@ -1,6 +1,6 @@
 # AUTH-06 — Tokens screen and "Connect an AI agent" panel
 
-Status: in review (main-session/AUTH-06)
+Status: done
 Phase: 6   Team: Core (route tree, `lib/`, setup scripts) + Auth (`features/auth/`)
 Depends on: AUTH-05, AUTH-03
 Size: M

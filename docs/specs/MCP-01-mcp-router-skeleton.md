@@ -1,6 +1,6 @@
 # MCP-01 — MCP router: transport, auth gate, loopback client, coverage
 
-Status: in review (main-session/MCP-01)
+Status: done (one criterion awaits an owner check)
 Phase: 6   Team: Core (mount in `app.ts`, dependency) + Agent (`apps/api/src/mcp/`)
 Depends on: AUTH-05
 Size: M

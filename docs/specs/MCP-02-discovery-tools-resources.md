@@ -1,6 +1,6 @@
 # MCP-02 — Discovery tools, resources and server instructions
 
-Status: in review (main-session/MCP-02)
+Status: done
 Phase: 6   Team: Agent
 Depends on: MCP-01
 Size: M
