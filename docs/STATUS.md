@@ -1,6 +1,6 @@
 # Mockbench — status and how to resume
 
-Last updated: 2026-12-05 (MCP-01 #81 and AUTH-06 #82 merged, MCP-02 in review; before that, 2026-11-23 after #66: `v0.1.0-beta.1` is released and green, and the quickstart now runs `scripts/setup.sh`). This file is the hand-off: read it first in a new session, then `docs/PLAN.md` for the full plan.
+Last updated: 2026-12-05 (MCP-01 #81, AUTH-06 #82 and MCP-02 #83 merged, MCP-03 in review; before that, 2026-11-23 after #66: `v0.1.0-beta.1` is released and green, and the quickstart now runs `scripts/setup.sh`). This file is the hand-off: read it first in a new session, then `docs/PLAN.md` for the full plan.
 
 ## Where we are
 
@@ -39,8 +39,9 @@ Last updated: 2026-12-05 (MCP-01 #81 and AUTH-06 #82 merged, MCP-02 in review; b
    - Done: the docs (#79) and **AUTH-05** (#80): API tokens, bearer auth, `tokenScope` on every endpoint, `viaToken`, `MOCKBENCH_HOSTNAME`. The contract has 56 endpoints.
    - **MCP-01** merged (#81, 2026-12-05): the router at `/api/v1/mcp`, the loopback client, the tool frame, `whoami`, and the coverage test. `auth.me` returns the token's info when called with one (ADR 0024). The manual LAN `claude mcp add` check is still to do; AUTH-06's panel now gives the command to paste.
    - **AUTH-06** merged (#82, 2026-12-05): `/account/tokens` (create with a one-time reveal, list, revoke), the "Connect an AI agent" panel, `lib/mcp-url.ts`, and `MOCKBENCH_HOSTNAME` in both setup scripts. ADR 0025: copy tries `execCommand('copy')`, and the stable-address note is inline text.
-   - **MCP-02** in review (`main-session/MCP-02`): the 8 discovery tools, the server instructions, three docs resources and `mockbench://projects/{slug}`, plus the freshness tests. The loopback client now returns each validated response as sent (key order as in REST).
-   - Next: MCP-03 and MCP-04 (they can run in parallel), then MCP-05.
+   - **MCP-02** merged (#83, 2026-12-05): the 8 discovery tools, the server instructions, three docs resources and `mockbench://projects/{slug}`, plus the freshness tests. The loopback client now returns each validated response as sent (key order as in REST).
+   - **MCP-03** in review (`main-session/MCP-03`): the 18 authoring tools (projects, workspaces, routes, cases with the `example` shortcut, `infer_schema`, `preview_schema`, `preview_case`, presets) and the annotations test. AGENT-ACCESS §5.1 now maps `routes.get` to `preview_case`.
+   - Next: MCP-04, then MCP-05.
    - Tools so far: `whoami` and the discovery tools (read-only). Agents can already use the REST API with a token.
 1. (Done 2026-11-20) **REL-02 is green.** `v0.1.0-rc.1` failed because the pushed image tag lost its `v` (`0.1.0-rc.1`), so every `inspect` check asked for a tag that did not exist; fixed in #63, which also made `inspect`/`smoke` log in to GHCR (worth keeping, but it fixed nothing — see the REL-02 spec's correction, the packages are public) and `v0.1.0-rc.2` (run 44798370535) passed all four jobs - publish, inspect, smoke and release. The prerelease carries `docker-compose.pull.yml` and the env sample, and the smoke job pulled the published images into an empty directory and passed the golden loop. REL-02's criteria are ticked and its status is `done`. One leftover, not blocking: GHCR holds a stray `0.1.0-rc.1` from the failed run, worth deleting in Package settings. The packages are **public** (they inherit the repository's visibility), so `docker compose pull` needs no login — verified by an anonymous manifest fetch and by running the README's Option A end to end on 2026-11-21.
 2. REL-03: the owner checks that the issue forms render under *New issue*, then ticks the last criterion. **This is the only open unit.**

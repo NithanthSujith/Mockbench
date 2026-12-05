@@ -13,7 +13,6 @@ import type { TestApp } from '../../testing'
 import type { TokenScope } from '@mockbench/api-contract'
 import { defineTool } from '../tool'
 import type { ToolDef } from '../tool'
-import { tools as realTools } from '../tools'
 
 interface Running {
   t: TestApp
@@ -161,16 +160,8 @@ describe('MCP router (MCP-01)', () => {
   })
 
   it('a control-plane 403 insufficient_scope surfaces as a tool error with httpStatus 403 and details[0].required', async () => {
-    const createWorkspace = defineTool({
-      name: 'create_workspace',
-      title: 'Create workspace',
-      description: 'test',
-      input: z.strictObject({ name: z.string() }),
-      annotations: {},
-      endpoints: ['workspaces.create'],
-      run: (input, ctx) => ctx.client.call('workspaces.create', { body: { name: input.name } }),
-    })
-    const { t, url } = await start([...realTools, createWorkspace])
+    // The real create_workspace (MCP-03): a draft-scope write.
+    const { t, url } = await start()
     const { token } = await agentUser(t, ['read'])
     const client = await connect(url, token.secret)
     const result = await client.callTool({

@@ -1,10 +1,11 @@
 // Every MCP tool, in catalog order (AGENT-ACCESS §6). MCP-02 … MCP-04 add the rest.
 import type { ToolDef } from '../tool'
+import { authoringTools } from './authoring'
 import { discoveryTools } from './discovery'
 import { whoami } from './whoami'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const tools: readonly ToolDef<any>[] = [whoami, ...discoveryTools]
+export const tools: readonly ToolDef<any>[] = [whoami, ...discoveryTools, ...authoringTools]
 
 /** The full catalog (AGENT-ACCESS §6, 36 tools). The coverage test compares `tools` with it. */
 export const CATALOG = [
