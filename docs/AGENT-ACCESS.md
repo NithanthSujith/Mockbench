@@ -243,7 +243,7 @@ Hand-written in `apps/api/src/mcp/instructions.md`, at most about 350 words. Cov
 | `mockbench://docs/presets` | Rule syntax (`match.key/path/type`, `value`/`values`/`pattern`, `{n}`, `{n:0N}`, `{key}`) with examples | Test: the examples validate with the `schema-core` preset validator |
 | `mockbench://projects/{slug}` | Same payload as `get_project_overview` | n/a (live) |
 
-### 7.3 Prompts (MCP-05, optional)
+### 7.3 Prompts (MCP-05)
 
 | Prompt | Arguments | Produces |
 |---|---|---|

@@ -151,6 +151,58 @@ Skip virtual adapters (VMware, WSL, Hyper-V, Docker); they are not reachable fro
 
 **Forgot a password?** There is no reset email. From the host, run `docker compose exec api node dist/reset-password.js you@example.com`; it prints a new password and signs that user out everywhere. See [Backup and restore](docs/site/backup-and-restore.md#losing-access).
 
+## Stable address
+
+A laptop's LAN IP changes when it joins another network or its DHCP lease runs out, and every bookmark, app config and AI agent config that used the IP stops working. Give teammates a name instead:
+
+- **`<hostname>.local`.** macOS, most Linux desktops and Windows 10/11 answer to their computer name plus `.local` on the local network (mDNS), so `http://legion-pc.local:8080` keeps working whatever the IP. `scripts/setup.sh` and `scripts/setup.ps1` propose this name and store it as `MOCKBENCH_HOSTNAME` in `.env`. The "Connect an AI agent" panel then puts it first in the commands it shows. Check it from another machine with `ping legion-pc.local`; some guest Wi-Fi and corporate networks block mDNS.
+- **A DHCP reservation** for a box that runs Mockbench permanently. In your router's admin page, reserve an IP for the machine's MAC address. The IP then never changes, and you can also give it a name in the office DNS if you have one.
+- **Otherwise,** open the web UI at whatever address works today. The UI, its `curl` snippets and the connect panel are built from the address in the browser, so they are always right for that session; only configs saved elsewhere need updating when it changes.
+
+## Use with an AI agent
+
+Coding agents such as Claude Code can build, publish and test your mocks over [MCP](https://modelcontextprotocol.io), at `/api/v1/mcp` on the same port as the UI. The agent runs on your machine and connects in with a personal API token. Mockbench makes no outbound calls and runs no model itself.
+
+1. Open **Account → API tokens**, choose **New token**, keep the default scopes (`read`, `draft`) and create it. The secret (`mbk_…`) is shown once.
+2. The **Connect an AI agent** panel shows the command with the secret filled in. Copy and run it:
+
+   ```bash
+   claude mcp add --transport http mockbench http://legion-pc.local:8080/api/v1/mcp \
+     --header "Authorization: Bearer mbk_…"
+   ```
+
+   The panel also has a JSON `mcpServers` snippet for other clients.
+
+3. Ask the agent for what you want. An abridged, illustrative session:
+
+   ```
+   > Mock a users API on Mockbench: GET /users/:id with a 404 and a 500 case.
+
+   ● mockbench - whoami
+   ● mockbench - create_project (slug: "users")
+   ● mockbench - create_route (GET /users/:id)
+   ● mockbench - update_case "OK" from an example
+   ● mockbench - create_case "Not found" (404), "Server error" (500)
+   ● mockbench - preview_case ×3
+   ● mockbench - publish_version → v1
+
+   Published v1 with GET /users/:id (OK, Not found, Server error). Deploying makes it
+   live for everyone on the network; your token has no deploy scope, so deploy v1 from
+   the Versions screen, or give me a token with "deploy" and say so.
+   ```
+
+   Once a version is deployed, the agent checks it with `call_mock` and reads `list_requests`. The `scaffold_api` and `add_error_cases` prompts appear as slash commands in clients that support MCP prompts.
+
+| Scope    | Lets the agent                                                                                  | Default   |
+| -------- | ----------------------------------------------------------------------------------------------- | --------- |
+| `read`   | Read projects, routes, cases, versions and the request log; preview drafts; call deployed mocks | Always on |
+| `draft`  | Create, edit and delete draft routes, cases and presets; create and import projects; publish    | On        |
+| `deploy` | Deploy a version, and so roll back. It changes what everyone on the network gets                | **Off**   |
+
+An agent can never create tokens, change members, delete a project or a version, or sign anyone in: those stay in the web UI. Revoke the token to stop it at once. The full list is in [Use Mockbench with an AI agent](docs/site/ai-agents.md).
+
+**Tokens protect the control plane only. They do not make Mockbench safe to expose to the internet:** the mock URLs still take no authentication.
+
 ## Examples
 
 [`examples/`](examples/README.md) holds three ready-made projects (`*.mockbench.json`) and sample request payloads: a shop API that shares one component between routes, a small CRUD API, and a payments API full of error cases for testing retry code.
@@ -165,6 +217,7 @@ Everything is in [`docs/site/`](docs/site/index.md) as plain Markdown, readable 
 - [Case selection and headers](docs/site/case-selection-and-headers.md)
 - [Environment variables](docs/site/environment-variables.md)
 - [Backup and restore](docs/site/backup-and-restore.md)
+- [Use Mockbench with an AI agent](docs/site/ai-agents.md)
 
 ## Architecture
 

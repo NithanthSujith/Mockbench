@@ -43,6 +43,21 @@ describe('MCP coverage', () => {
     expect(Object.keys(EXCLUDED).sort()).toEqual([...notExposed].sort())
   })
 
+  it('docs/site/ai-agents.md lists exactly the AGENT-ACCESS §5.2 exclusions', () => {
+    const site = readFileSync(
+      new URL('../../../../../docs/site/ai-agents.md', import.meta.url),
+      'utf8',
+    )
+    const start = site.indexOf('## What an agent cannot do')
+    expect(start).toBeGreaterThan(-1)
+    const listed = site
+      .slice(start, site.indexOf('\n## ', start + 1))
+      .split('\n')
+      .filter((l) => /^\| `/.test(l))
+      .flatMap((l) => [...l.split('|')[1]!.matchAll(/`([^`]+)`/g)].map((m) => m[1]!))
+    expect([...listed].sort()).toEqual([...notExposed].sort())
+  })
+
   it('AGENT-ACCESS §5 maps every registry endpoint exactly once', () => {
     const mapped = [...exposed.flatMap((r) => r.ids), ...notExposed].sort()
     expect(mapped).toEqual(endpoints.map((e) => e.id).sort())
