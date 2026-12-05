@@ -3,6 +3,8 @@
 //   dist/migrate.js  the migration entry the container runs before the server
 //   dist/migrations  the SQL migrations next to migrate.js
 //   dist/reset-password.js  operator password reset (AUTH-04)
+//   dist/instructions.md, dist/resources/  the MCP server instructions and docs resources (MCP-02),
+//                    found by src/mcp/docs.ts through import.meta.url, like the migrations
 // @mockbench/* workspace packages (TypeScript source) are INLINED; every other npm dependency stays
 // external and is loaded from node_modules at runtime (the image copies production node_modules).
 import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
@@ -42,6 +44,8 @@ export async function buildApi({ outdir = resolve(root, 'dist') } = {}) {
     logLevel: 'warning',
   })
   cpSync(resolve(root, 'src/db/migrations'), resolve(outdir, 'migrations'), { recursive: true })
+  cpSync(resolve(root, 'src/mcp/instructions.md'), resolve(outdir, 'instructions.md'))
+  cpSync(resolve(root, 'src/mcp/resources'), resolve(outdir, 'resources'), { recursive: true })
   return outdir
 }
 

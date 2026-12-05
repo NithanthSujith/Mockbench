@@ -73,10 +73,18 @@ afterAll(() => {
 })
 
 describe('built artifact (node dist/server.js)', () => {
-  it('emits server.js, migrate.js and the migrations folder, with workspace packages inlined', () => {
+  it('emits server.js, migrate.js, the migrations folder and the MCP docs, with workspace packages inlined', () => {
     expect(existsSync(resolve(outdir, 'server.js'))).toBe(true)
     expect(existsSync(resolve(outdir, 'migrate.js'))).toBe(true)
     expect(existsSync(resolve(outdir, 'migrations/meta/_journal.json'))).toBe(true)
+    // MCP-02: the server instructions and docs resources, read at startup through import.meta.url.
+    for (const doc of [
+      'instructions.md',
+      'resources/mock-schema.md',
+      'resources/workflow.md',
+      'resources/presets.md',
+    ])
+      expect(existsSync(resolve(outdir, doc)), doc).toBe(true)
     const bundle = readFileSync(resolve(outdir, 'server.js'), 'utf8')
     // @mockbench/* are inlined (no runtime import of TypeScript source); other deps stay external.
     expect(bundle).not.toMatch(/from ["']@mockbench\//)
