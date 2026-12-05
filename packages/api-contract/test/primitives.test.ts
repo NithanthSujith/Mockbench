@@ -87,10 +87,11 @@ describe('Id, Timestamp, Slug', () => {
 })
 
 describe('GLOBAL_ERRORS', () => {
-  it('lists the eight global codes from API-CONTRACT 1.3', () => {
+  it('lists the nine global codes from API-CONTRACT 1.3', () => {
     expect(GLOBAL_ERRORS.map((e) => `${e.status} ${e.code}`)).toEqual([
       '400 invalid_json',
       '403 csrf_rejected',
+      '403 insufficient_scope',
       '413 payload_too_large',
       '415 unsupported_media_type',
       '422 validation_failed',

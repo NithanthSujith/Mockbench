@@ -13,6 +13,8 @@
 //   - Auth      : markdown stripped, then the first word among public|session|viewer|editor|owner
 //                 ("viewer of `workspaceId`" -> viewer; "owner, or any member removing their own
 //                 membership" -> owner).
+//   - Token     : (ADR 0023) the first word among read|draft|deploy|none in a `Token` column, when the
+//                 table has one. Compared with the registry's `tokenScope`; a missing column is a mismatch.
 //   - Errors    : every backticked `NNN snake_code`. Codes that are implicit for every endpoint
 //                 (global codes and the auth legend's unauthenticated/forbidden/not_found) are ignored
 //                 on BOTH sides when comparing. A bare `429` is not a code and is ignored.
@@ -20,9 +22,11 @@
 //     leading columns (id, Endpoint, Auth) are still read, and Errors is taken from the LAST cell.
 
 export const AUTH_WORDS = ['public', 'session', 'viewer', 'editor', 'owner']
+export const TOKEN_WORDS = ['read', 'draft', 'deploy', 'none']
 export const IMPLICIT_CODES = new Set([
   'invalid_json',
   'csrf_rejected',
+  'insufficient_scope',
   'payload_too_large',
   'unsupported_media_type',
   'validation_failed',
@@ -70,6 +74,11 @@ const stripMd = (s) => s.replace(/[`*_]/g, '')
 
 export function parseAuth(cell) {
   const m = stripMd(cell).match(/\b(public|session|viewer|editor|owner)\b/)
+  return m ? m[1] : null
+}
+
+export function parseTokenScope(cell) {
+  const m = stripMd(cell ?? '').match(/\b(read|draft|deploy|none)\b/)
   return m ? m[1] : null
 }
 
@@ -125,6 +134,7 @@ export function parseContractDoc(markdown) {
           id: 0,
           endpoint: names.indexOf('endpoint'),
           auth: names.indexOf('auth'),
+          token: names.indexOf('token'),
           errors: names.indexOf('errors'),
         },
         count: cells.length,
@@ -179,6 +189,7 @@ export function parseContractDoc(markdown) {
       method: primary.method,
       path: primary.path,
       auth,
+      tokenScope: header.idx.token >= 0 ? parseTokenScope(cells[header.idx.token]) : null,
       aliases: rest
         .filter((r) => r.method !== primary.method || r.path !== primary.path)
         .map((r) => `${r.method} ${r.path}`),
@@ -231,6 +242,12 @@ export function compareContract(docEndpoints, registryEndpoints) {
         id,
         kind: 'auth_mismatch',
         message: `"${id}": doc says auth "${d.auth}", registry says "${r.auth}"`,
+      })
+    if (r.tokenScope !== undefined && d.tokenScope !== r.tokenScope)
+      issues.push({
+        id,
+        kind: 'token_mismatch',
+        message: `"${id}": doc says token scope "${d.tokenScope}", registry says "${r.tokenScope}"`,
       })
     const rAliases = (r.aliases ?? [])
       .map((a) => `${r.method} ${normalizeDocPath(a)}`)

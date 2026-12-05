@@ -1,10 +1,11 @@
 // RUN-02: database logic for the version resource (API-CONTRACT 3.9). Publish is one transaction;
 // the read model never selects `baked`, and selects `snapshot` only for a single-version read.
 import type { Version, VersionSummary } from '@mockbench/api-contract'
-import { and, desc, eq, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { projects, requestLogs, users, versions } from '../../db/schema'
+import { apiTokens, projects, requestLogs, users, versions } from '../../db/schema'
+import { cursorTs, decodeCursor, keysetAfter, pageOf } from '../../http/cursor'
 import { HttpError } from '../../http/errors'
 import {
   buildVersionPayload,
@@ -15,8 +16,19 @@ import {
 } from './snapshot'
 import type { BuildVersionOptions } from './snapshot'
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CURSOR_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
+/** Who did something: a user, and the API token when it came through one (ADR 0023). */
+export interface Actor {
+  userId: string | null
+  tokenId?: string | null
+}
+
+export function toActor(actor: string | null | Actor): {
+  userId: string | null
+  tokenId: string | null
+} {
+  if (actor === null || typeof actor === 'string') return { userId: actor, tokenId: null }
+  return { userId: actor.userId, tokenId: actor.tokenId ?? null }
+}
 
 const summaryView = {
   id: versions.id,
@@ -30,9 +42,10 @@ const summaryView = {
   bakedBytes: versions.bakedBytes,
   creatorId: users.id,
   creatorName: users.name,
+  tokenId: apiTokens.id,
+  tokenName: apiTokens.name,
   isActive: sql<boolean | null>`(${projects.activeVersionId} = ${versions.id})`,
-  // Full-precision (microsecond) creation time for keyset cursors; JS Dates would truncate to ms.
-  cursorTs: sql<string>`to_char(${versions.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+  cursorTs: cursorTs(versions.createdAt),
 }
 
 type SummaryRow = {
@@ -47,6 +60,8 @@ type SummaryRow = {
   bakedBytes: number
   creatorId: string | null
   creatorName: string | null
+  tokenId: string | null
+  tokenName: string | null
   isActive: boolean | null
 }
 
@@ -60,6 +75,7 @@ function toSummary(row: SummaryRow): VersionSummary {
     label: row.label,
     notes: row.notes,
     createdBy: row.creatorId ? { id: row.creatorId, name: row.creatorName ?? '' } : null,
+    viaToken: row.tokenId ? { id: row.tokenId, name: row.tokenName ?? '' } : null,
     createdAt: iso(row.createdAt),
     routeCount: row.routeCount,
     caseCount: row.caseCount,
@@ -74,30 +90,8 @@ function selectSummaries(db: Db, where: SQL | undefined) {
     .from(versions)
     .innerJoin(projects, eq(projects.id, versions.projectId))
     .leftJoin(users, eq(users.id, versions.createdBy))
+    .leftJoin(apiTokens, eq(apiTokens.id, versions.createdByTokenId))
     .where(where)
-}
-
-const invalidCursor = () => new HttpError(400, 'invalid_cursor', 'The cursor is not valid.')
-
-function decodeCursor(raw: string): { t: string; i: string } {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
-  } catch {
-    throw invalidCursor()
-  }
-  const c = parsed as { t?: unknown; i?: unknown } | null
-  if (
-    !c ||
-    typeof c !== 'object' ||
-    typeof c.t !== 'string' ||
-    typeof c.i !== 'string' ||
-    !CURSOR_TS.test(c.t) ||
-    !UUID.test(c.i)
-  ) {
-    throw invalidCursor()
-  }
-  return { t: c.t, i: c.i }
 }
 
 /** A project's versions, newest first, keyset-paginated on (created_at, id) descending. */
@@ -108,21 +102,11 @@ export async function listVersions(
   cursor: string | undefined,
 ): Promise<{ items: VersionSummary[]; nextCursor: string | null }> {
   const after = cursor ? decodeCursor(cursor) : undefined
-  const keyset = after
-    ? or(
-        lt(versions.createdAt, sql`${after.t}::timestamptz`),
-        and(eq(versions.createdAt, sql`${after.t}::timestamptz`), lt(versions.id, after.i)),
-      )
-    : undefined
+  const keyset = keysetAfter(versions.createdAt, versions.id, after, 'desc')
   const rows = await selectSummaries(db, and(eq(versions.projectId, projectId), keyset))
     .orderBy(desc(versions.createdAt), desc(versions.id))
     .limit(limit + 1)
-  const page = rows.slice(0, limit)
-  const last = page[page.length - 1]
-  const nextCursor =
-    rows.length > limit && last
-      ? Buffer.from(JSON.stringify({ t: last.cursorTs, i: last.id }), 'utf8').toString('base64url')
-      : null
+  const { page, nextCursor } = pageOf(rows, limit)
   return { items: page.map(toSummary), nextCursor }
 }
 
@@ -157,11 +141,13 @@ const MAX_ATTEMPTS = 8
 export async function publishVersion(
   db: Db,
   projectId: string,
-  userId: string | null,
+  /** The publishing user, or the user plus the API token they used (ADR 0023). */
+  actor: string | null | Actor,
   input: { label?: string; notes?: string },
   /** Test-only: `maxBakedBytes` overrides the 64 MiB cap. */
   opts: BuildVersionOptions = {},
 ): Promise<Version> {
+  const { userId, tokenId } = toActor(actor)
   for (let attempt = 1; ; attempt++) {
     try {
       const id = await db.transaction(
@@ -188,6 +174,7 @@ export async function publishVersion(
               snapshotBytes: payload.snapshotBytes,
               bakedBytes: payload.bakedBytes,
               createdBy: userId,
+              createdByTokenId: tokenId,
             })
             .returning({ id: versions.id })
           await tx.update(projects).set({ versionSeq: seq }).where(eq(projects.id, projectId))

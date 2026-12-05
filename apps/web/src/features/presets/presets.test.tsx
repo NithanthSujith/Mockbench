@@ -17,7 +17,7 @@ import { createQueryClient } from '../../lib/query-client'
 import {
   buildSample,
   draftFromRule,
-  exportFileName,
+  presetFileName,
   parseImport,
   parseLoose,
   patternPreview,
@@ -171,8 +171,8 @@ describe('preset helpers', () => {
   })
 
   it('names the export file after the preset', () => {
-    expect(exportFileName('Indian B2B')).toBe('Indian B2B.preset.json')
-    expect(exportFileName('a/b')).toBe('a-b.preset.json')
+    expect(presetFileName('Indian B2B')).toBe('Indian B2B.preset.json')
+    expect(presetFileName('a/b')).toBe('a-b.preset.json')
   })
 })
 

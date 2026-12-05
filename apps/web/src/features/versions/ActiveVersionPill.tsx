@@ -1,9 +1,9 @@
 import { useParams } from '@tanstack/react-router'
-import { LivePill as LivePillBadge } from '../../components/ui'
+import { LivePill } from '../../components/ui'
 import { useProjectForVersions } from './queries'
 
 /** Topbar slot: "LIVE <label>" for the active version, or "not published". */
-export function LivePill() {
+export function ActiveVersionPill() {
   const { projectSlug } = useParams({ strict: false })
   const project = useProjectForVersions(projectSlug).data
   if (!projectSlug || !project) return null
@@ -15,8 +15,8 @@ export function LivePill() {
     )
   }
   return (
-    <LivePillBadge data-slot="live-pill">
+    <LivePill data-slot="live-pill">
       LIVE <span className="mono">{project.activeVersion.label}</span>
-    </LivePillBadge>
+    </LivePill>
   )
 }

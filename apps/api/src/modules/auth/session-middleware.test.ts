@@ -247,9 +247,14 @@ describe('sliding expiry', () => {
   })
 })
 
-describe('the seeded contract is unchanged', () => {
-  it('req.auth is { userId: string; sessionId: string }', () => {
-    expectTypeOf<AuthInfo>().toEqualTypeOf<{ userId: string; sessionId: string }>()
+describe('the req.auth contract (FND-10 seed, widened by AUTH-05 / ADR 0023)', () => {
+  it('req.auth is { userId; sessionId | null; tokenId?; scopes? }', () => {
+    expectTypeOf<AuthInfo>().toEqualTypeOf<{
+      userId: string
+      sessionId: string | null
+      tokenId?: string | null
+      scopes?: readonly ('read' | 'draft' | 'deploy')[] | null
+    }>()
     expectTypeOf<Express.Request['auth']>().toEqualTypeOf<AuthInfo | undefined>()
   })
 })

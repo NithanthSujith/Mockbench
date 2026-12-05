@@ -5,6 +5,7 @@
 import { z } from 'zod'
 import {
   EX,
+  exampleApiToken,
   exampleAuthState,
   exampleCase,
   exampleDeployment,
@@ -24,6 +25,7 @@ import {
 import { PageQuery, Id, Slug, WorkspaceSlug, paginated } from './primitives'
 import { defineEndpoint, defineRegistry } from './registry'
 import {
+  ApiToken,
   AuthState,
   Components,
   Deployment,
@@ -39,6 +41,7 @@ import {
   RequestLogEntry,
   ResponseCase,
   Route,
+  TokenScopeEnum,
   Version,
   VersionDiff,
   VersionSummary,
@@ -79,6 +82,7 @@ const system = {
     method: 'GET',
     path: '/instance',
     auth: 'public',
+    tokenScope: 'read',
     summary: 'Instance info for the login screen',
     responses: {
       200: z.strictObject({
@@ -86,11 +90,19 @@ const system = {
         version: z.string(),
         allowSignup: z.boolean(),
         setupRequired: z.boolean(),
+        /** MOCKBENCH_HOSTNAME: the stable name teammates use to reach this machine, or null. */
+        hostname: z.string().nullable(),
       }),
     },
     errors: [],
     example: {
-      response: { name: 'Mockbench', version: '0.1.0', allowSignup: true, setupRequired: false },
+      response: {
+        name: 'Mockbench',
+        version: '0.1.0',
+        allowSignup: true,
+        setupRequired: false,
+        hostname: 'mockbench-box.local',
+      },
     },
     tags: ['system'],
   }),
@@ -100,6 +112,7 @@ const system = {
     path: '/healthz',
     alsoAtRoot: true,
     auth: 'public',
+    tokenScope: 'read',
     summary: 'Liveness',
     responses: { 200: z.strictObject({ status: z.literal('ok') }) },
     errors: [],
@@ -112,6 +125,7 @@ const system = {
     path: '/readyz',
     alsoAtRoot: true,
     auth: 'public',
+    tokenScope: 'read',
     summary: 'Readiness (checks the database)',
     responses: { 200: z.strictObject({ status: z.literal('ok'), db: z.literal('up') }) },
     errors: [{ status: 503, code: 'not_ready' }],
@@ -123,6 +137,7 @@ const system = {
     method: 'GET',
     path: '/openapi.json',
     auth: 'public',
+    tokenScope: 'read',
     summary: 'OpenAPI 3.1 document for the control plane',
     responses: { 200: z.record(z.string(), z.unknown()) },
     errors: [],
@@ -139,6 +154,7 @@ const auth = {
     method: 'POST',
     path: '/auth/register',
     auth: 'public',
+    tokenScope: 'none',
     summary: 'Create an account and sign in',
     body: z.strictObject({ email: EmailField, password: PasswordField, name: NameField }),
     responses: { 201: AuthState },
@@ -157,6 +173,7 @@ const auth = {
     method: 'POST',
     path: '/auth/login',
     auth: 'public',
+    tokenScope: 'none',
     summary: 'Sign in',
     body: z.strictObject({ email: EmailField, password: LoginPassword }),
     responses: { 200: AuthState },
@@ -172,6 +189,7 @@ const auth = {
     method: 'POST',
     path: '/auth/logout',
     auth: 'public',
+    tokenScope: 'none',
     summary: 'Sign out (idempotent)',
     responses: { 204: null },
     errors: [],
@@ -183,6 +201,7 @@ const auth = {
     method: 'GET',
     path: '/auth/me',
     auth: 'session',
+    tokenScope: 'read',
     summary: 'The signed-in user and their workspaces',
     responses: { 200: AuthState },
     errors: [],
@@ -194,6 +213,7 @@ const auth = {
     method: 'POST',
     path: '/auth/password',
     auth: 'session',
+    tokenScope: 'none',
     summary: 'Change password (revokes other sessions)',
     body: z.strictObject({ currentPassword: LoginPassword, newPassword: PasswordField }),
     responses: { 204: null },
@@ -208,6 +228,68 @@ const auth = {
   }),
 }
 
+// ---------- API tokens (ADR 0023) ----------
+
+const tokenParams = z.strictObject({ tokenId: Id })
+
+/** Lifetimes offered at creation; null = never expires. */
+export const TOKEN_EXPIRY_DAYS = [30, 90, 365] as const
+
+const tokens = {
+  list: defineEndpoint({
+    id: 'tokens.list',
+    method: 'GET',
+    path: '/tokens',
+    auth: 'session',
+    tokenScope: 'none',
+    summary: "The caller's API tokens, newest first (never the secret)",
+    responses: { 200: paginated(ApiToken) },
+    errors: [],
+    example: { response: unpaginated([exampleApiToken]) },
+    tags: ['tokens'],
+  }),
+  create: defineEndpoint({
+    id: 'tokens.create',
+    method: 'POST',
+    path: '/tokens',
+    auth: 'session',
+    tokenScope: 'none',
+    summary: 'Create an API token; the secret is returned once',
+    body: z.strictObject({
+      name: z.string().trim().min(1).max(60),
+      scopes: z
+        .array(TokenScopeEnum)
+        .min(1)
+        .refine((s) => s.includes('read'), { message: 'scopes must include "read"' })
+        .refine((s) => new Set(s).size === s.length, { message: 'scopes must not repeat' }),
+      expiresInDays: z.union([z.literal(TOKEN_EXPIRY_DAYS), z.null()]),
+    }),
+    responses: { 201: z.strictObject({ token: ApiToken, secret: z.string() }) },
+    errors: [{ status: 409, code: 'token_limit' }],
+    example: {
+      request: { name: 'Claude Code', scopes: ['read', 'draft'], expiresInDays: 90 },
+      response: {
+        token: exampleApiToken,
+        secret: 'mbk_3xT9qLwAexampleexampleexampleexampleexam',
+      },
+    },
+    tags: ['tokens'],
+  }),
+  revoke: defineEndpoint({
+    id: 'tokens.revoke',
+    method: 'DELETE',
+    path: '/tokens/:tokenId',
+    auth: 'session',
+    tokenScope: 'none',
+    summary: 'Revoke one of your API tokens (idempotent)',
+    params: tokenParams,
+    responses: { 204: null },
+    errors: [],
+    example: {},
+    tags: ['tokens'],
+  }),
+}
+
 // ---------- workspaces and members ----------
 
 const workspaces = {
@@ -216,6 +298,7 @@ const workspaces = {
     method: 'GET',
     path: '/workspaces',
     auth: 'session',
+    tokenScope: 'read',
     summary: "The caller's workspaces",
     responses: { 200: paginated(Workspace) },
     errors: [],
@@ -227,6 +310,7 @@ const workspaces = {
     method: 'POST',
     path: '/workspaces',
     auth: 'session',
+    tokenScope: 'draft',
     summary: 'Create a workspace (the caller becomes owner)',
     body: z.strictObject({ name: NameField, slug: WorkspaceSlug.optional() }),
     responses: { 201: Workspace },
@@ -239,6 +323,7 @@ const workspaces = {
     method: 'GET',
     path: '/workspaces/:workspaceId',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'One workspace',
     params: workspaceParams,
     responses: { 200: Workspace },
@@ -251,6 +336,7 @@ const workspaces = {
     method: 'PATCH',
     path: '/workspaces/:workspaceId',
     auth: 'owner',
+    tokenScope: 'none',
     summary: 'Rename a workspace (the slug is read-only)',
     params: workspaceParams,
     body: patchBody({ name: NameField }, ['slug']),
@@ -264,6 +350,7 @@ const workspaces = {
     method: 'DELETE',
     path: '/workspaces/:workspaceId',
     auth: 'owner',
+    tokenScope: 'none',
     summary: 'Delete an empty workspace',
     params: workspaceParams,
     responses: { 204: null },
@@ -279,6 +366,7 @@ const members = {
     method: 'GET',
     path: '/workspaces/:workspaceId/members',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'Members of a workspace',
     params: workspaceParams,
     responses: { 200: paginated(Member) },
@@ -291,6 +379,7 @@ const members = {
     method: 'POST',
     path: '/workspaces/:workspaceId/members',
     auth: 'owner',
+    tokenScope: 'none',
     summary: 'Add an existing user by email',
     params: workspaceParams,
     body: z.strictObject({ email: EmailField, role: Role }),
@@ -307,6 +396,7 @@ const members = {
     method: 'PATCH',
     path: '/workspaces/:workspaceId/members/:memberId',
     auth: 'owner',
+    tokenScope: 'none',
     summary: "Change a member's role",
     params: z.strictObject({ workspaceId: Id, memberId: Id }),
     body: patchBody({ role: Role }),
@@ -320,6 +410,7 @@ const members = {
     method: 'DELETE',
     path: '/workspaces/:workspaceId/members/:memberId',
     auth: 'owner',
+    tokenScope: 'none',
     summary: 'Remove a member (any member may remove their own membership)',
     params: z.strictObject({ workspaceId: Id, memberId: Id }),
     responses: { 204: null },
@@ -337,6 +428,7 @@ const projects = {
     method: 'GET',
     path: '/projects',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: "A workspace's projects, oldest first",
     query: PageQuery.extend({ workspaceId: Id }),
     responses: { 200: paginated(Project) },
@@ -349,6 +441,7 @@ const projects = {
     method: 'POST',
     path: '/projects',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Create a project',
     body: z.strictObject({
       workspaceId: Id,
@@ -373,6 +466,7 @@ const projects = {
     method: 'GET',
     path: '/projects/by-slug/:slug',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'One project by its slug',
     params: z.strictObject({ slug: z.string().min(1).max(64) }),
     responses: { 200: Project },
@@ -385,6 +479,7 @@ const projects = {
     method: 'GET',
     path: '/projects/:projectId',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'One project',
     params: projectParams,
     responses: { 200: Project },
@@ -397,6 +492,7 @@ const projects = {
     method: 'PATCH',
     path: '/projects/:projectId',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Edit name, description, settings (merged per key) or components (replaced)',
     params: projectParams,
     body: patchBody(
@@ -418,6 +514,7 @@ const projects = {
     method: 'DELETE',
     path: '/projects/:projectId',
     auth: 'owner',
+    tokenScope: 'none',
     summary: 'Delete a project and everything in it',
     params: projectParams,
     responses: { 204: null },
@@ -430,6 +527,7 @@ const projects = {
     method: 'GET',
     path: '/projects/:projectId/export',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'Download the draft and presets as one JSON file',
     params: projectParams,
     responses: { 200: ProjectExport },
@@ -442,6 +540,7 @@ const projects = {
     method: 'POST',
     path: '/projects/import',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Create a project from an export file',
     body: z.strictObject({
       workspaceId: Id,
@@ -471,6 +570,7 @@ const presets = {
     method: 'GET',
     path: '/projects/:projectId/presets',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: "A project's presets",
     params: projectParams,
     responses: { 200: paginated(Preset) },
@@ -483,6 +583,7 @@ const presets = {
     method: 'POST',
     path: '/projects/:projectId/presets',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Create a preset',
     params: projectParams,
     body: z.strictObject({
@@ -504,6 +605,7 @@ const presets = {
     method: 'PATCH',
     path: '/presets/:presetId',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Edit a preset (rules are replaced wholesale)',
     params: presetParams,
     body: patchBody({
@@ -522,6 +624,7 @@ const presets = {
     method: 'DELETE',
     path: '/presets/:presetId',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Delete a preset',
     params: presetParams,
     responses: { 204: null },
@@ -539,6 +642,7 @@ const routes = {
     method: 'GET',
     path: '/projects/:projectId/routes',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: "A project's routes in creation order, with case summaries",
     params: projectParams,
     responses: { 200: paginated(Route) },
@@ -551,6 +655,7 @@ const routes = {
     method: 'POST',
     path: '/projects/:projectId/routes',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Create a route with its default case "OK"',
     params: projectParams,
     body: z.strictObject({
@@ -571,6 +676,7 @@ const routes = {
     method: 'GET',
     path: '/routes/:routeId',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'One route',
     params: routeParams,
     responses: { 200: Route },
@@ -583,6 +689,7 @@ const routes = {
     method: 'PATCH',
     path: '/routes/:routeId',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Edit method, path or description',
     params: routeParams,
     body: patchBody({
@@ -600,6 +707,7 @@ const routes = {
     method: 'DELETE',
     path: '/routes/:routeId',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Delete a route and its cases',
     params: routeParams,
     responses: { 204: null },
@@ -612,6 +720,7 @@ const routes = {
     method: 'POST',
     path: '/routes/:routeId/duplicate',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Deep-copy a route (the server derives a free path when none is given)',
     params: routeParams,
     body: z.strictObject({ method: MethodField.optional(), path: RoutePath.optional() }),
@@ -630,6 +739,7 @@ const cases = {
     method: 'GET',
     path: '/routes/:routeId/cases',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: "A route's response cases",
     params: routeParams,
     responses: { 200: paginated(ResponseCase) },
@@ -642,6 +752,7 @@ const cases = {
     method: 'POST',
     path: '/routes/:routeId/cases',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Add a response case',
     params: routeParams,
     body: z.strictObject({
@@ -665,6 +776,7 @@ const cases = {
     method: 'GET',
     path: '/cases/:caseId',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'One response case',
     params: caseParams,
     responses: { 200: ResponseCase },
@@ -677,6 +789,7 @@ const cases = {
     method: 'PATCH',
     path: '/cases/:caseId',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Edit a case (schema and headers are replaced wholesale; isDefault is read-only)',
     params: caseParams,
     body: patchBody(
@@ -699,6 +812,7 @@ const cases = {
     method: 'DELETE',
     path: '/cases/:caseId',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Delete a non-default case',
     params: caseParams,
     responses: { 204: null },
@@ -711,6 +825,7 @@ const cases = {
     method: 'POST',
     path: '/cases/:caseId/default',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: "Make this the route's default case (idempotent)",
     params: caseParams,
     responses: { 200: ResponseCase },
@@ -728,6 +843,7 @@ const schema = {
     method: 'POST',
     path: '/schema/infer',
     auth: 'session',
+    tokenScope: 'read',
     summary: 'Infer a MockSchema from a JSON sample (stateless)',
     body: z.strictObject({ sample: JsonValue }),
     responses: {
@@ -750,6 +866,7 @@ const schema = {
     method: 'POST',
     path: '/schema/preview',
     auth: 'session',
+    tokenScope: 'read',
     summary: 'Generate the JSON body for a MockSchema (stateless)',
     body: z.strictObject({
       schema: MockSchemaEnvelope,
@@ -781,6 +898,7 @@ const versions = {
     method: 'GET',
     path: '/projects/:projectId/versions',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: "A project's versions, newest first",
     params: projectParams,
     query: PageQuery,
@@ -794,6 +912,7 @@ const versions = {
     method: 'POST',
     path: '/projects/:projectId/versions',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: 'Publish the draft as an immutable version (does not deploy)',
     params: projectParams,
     body: z.strictObject({
@@ -815,6 +934,7 @@ const versions = {
     method: 'GET',
     path: '/versions/:versionId',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'One version with its snapshot',
     params: versionParams,
     responses: { 200: Version },
@@ -827,6 +947,7 @@ const versions = {
     method: 'DELETE',
     path: '/versions/:versionId',
     auth: 'editor',
+    tokenScope: 'none',
     summary: 'Delete an inactive, unreferenced version',
     params: versionParams,
     responses: { 204: null },
@@ -842,6 +963,7 @@ const versions = {
     method: 'GET',
     path: '/versions/:fromId/diff/:toId',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'Compare two versions of one project',
     params: z.strictObject({ fromId: Id, toId: Id }),
     responses: { 200: VersionDiff },
@@ -857,6 +979,7 @@ const deploy = {
     method: 'POST',
     path: '/projects/:projectId/deploy',
     auth: 'editor',
+    tokenScope: 'deploy',
     summary: 'Make a version live (rollback is the same call with an older version)',
     params: projectParams,
     body: z.strictObject({ versionId: Id }),
@@ -873,6 +996,7 @@ const deployments = {
     method: 'GET',
     path: '/projects/:projectId/deployments',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'Deploy history, newest first',
     params: projectParams,
     query: PageQuery,
@@ -889,6 +1013,7 @@ const cache = {
     method: 'POST',
     path: '/projects/:projectId/cache/flush',
     auth: 'editor',
+    tokenScope: 'draft',
     summary: "Drop this project's data-plane cache entry on this instance",
     params: projectParams,
     responses: { 204: null },
@@ -906,6 +1031,7 @@ const requests = {
     method: 'GET',
     path: '/projects/:projectId/requests',
     auth: 'viewer',
+    tokenScope: 'read',
     summary: 'Recent requests to the project, newest first',
     params: projectParams,
     query: PageQuery.extend({
@@ -937,6 +1063,7 @@ const requests = {
 export const endpoints = {
   system,
   auth,
+  tokens,
   workspaces,
   members,
   projects,
@@ -954,6 +1081,7 @@ export const endpoints = {
 export const registry = defineRegistry([
   ...Object.values(system),
   ...Object.values(auth),
+  ...Object.values(tokens),
   ...Object.values(workspaces),
   ...Object.values(members),
   ...Object.values(projects),

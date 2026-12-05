@@ -17,7 +17,7 @@ Two surfaces are frozen here: the **control plane** (`/api/v1/*`, authenticated)
 - Field names camelCase. IDs are UUID v7 strings. Timestamps are ISO-8601 UTC with milliseconds and `Z` (`2026-11-05T08:30:00.000Z`).
 - The control plane sends **no CORS headers**. It is same-origin only (the SPA and API share one origin).
 - Every response carries `X-Request-Id` (echoes an incoming one if present, else generated).
-- **CSRF guard ⁺:** every non-safe request (`POST`/`PUT`/`PATCH`/`DELETE`) must carry the header `X-Mockbench-Client: <any non-empty value>`; otherwise `403 csrf_rejected`. The web client always sends `X-Mockbench-Client: web`. (A custom header forces a preflight that the control plane never approves, so other origins on the same host cannot drive it.)
+- **CSRF guard ⁺:** every non-safe request (`POST`/`PUT`/`PATCH`/`DELETE`) must carry the header `X-Mockbench-Client: <any non-empty value>`; otherwise `403 csrf_rejected`. The web client always sends `X-Mockbench-Client: web`. (A custom header forces a preflight that the control plane never approves, so other origins on the same host cannot drive it.) Requests authenticated with an API token (§1.8) are exempt: CSRF only concerns credentials a browser attaches by itself.
 
 ### 1.2 Success status codes
 
@@ -46,6 +46,7 @@ Every error from the control plane, with no exceptions:
 | --- | --- | --- |
 | 400 | `invalid_json` | Body is not parseable JSON |
 | 403 | `csrf_rejected` | Non-safe request without `X-Mockbench-Client` |
+| 403 | `insufficient_scope` ⁺ | An API token lacks the endpoint's scope (§1.8). `details: [{ "required": "read" \| "draft" \| "deploy" \| "session" }]`; `session` means no token may call the endpoint |
 | 413 | `payload_too_large` | Over the body limit |
 | 415 | `unsupported_media_type` | Body present, content type not JSON |
 | 422 | `validation_failed` | Body, query or path params fail the Zod schema; unknown body keys count as failures |
@@ -94,7 +95,29 @@ Every list endpoint returns `{ "items": T[], "nextCursor": string | null }`.
 | Cleared by | `auth.logout` (`Max-Age=0`), `auth.changePassword` (other sessions revoked, current one kept) |
 | Invalid / expired / revoked | `401 unauthenticated`, and the response clears the cookie |
 
-Rate limits: control plane **600 requests/minute per session** (`CONTROL_RATE_LIMIT`; raised from 100 because one SPA session exceeded it) (unauthenticated requests are keyed by client IP); `auth.login` and `auth.register` **10/minute per client IP**. Client IP comes from `X-Forwarded-For` set by the web container's nginx (`TRUST_PROXY=1`).
+Rate limits: control plane **600 requests/minute per session or API token** (`CONTROL_RATE_LIMIT`; raised from 100 because one SPA session exceeded it) (unauthenticated requests are keyed by client IP); `auth.login` and `auth.register` **10/minute per client IP**. Client IP comes from `X-Forwarded-For` set by the web container's nginx (`TRUST_PROXY=1`).
+
+### 1.8 API tokens ⁺ (ADR 0023)
+
+Personal API tokens let scripts and AI agents (the MCP endpoint, `docs/AGENT-ACCESS.md`) call the control plane without a browser session.
+
+| Property | Value |
+| --- | --- |
+| Secret | `mbk_` + 32 random bytes, base64url. Returned **once**, by `tokens.create`. Only an HMAC-SHA-256 of it (keyed by `SESSION_SECRET`) is stored (`api_tokens.token_hash`); the first 12 characters are kept as `prefix` |
+| Header | `Authorization: Bearer <secret>`. A request carrying `Authorization` is authenticated by it alone: any session cookie on it is ignored, and no cookie is set or cleared on its response |
+| Rights | The user's workspace role (§1.3) **and** the token's scopes. A token never grants more than its user has |
+| Scopes | `read` (always present), `draft`, `deploy`. Each endpoint below declares the scope a token needs in its **Token** column: `read`, `draft`, `deploy`, or `none` (session only: every token gets `403 insufficient_scope` with `required: "session"`) |
+| Lifetime | Chosen at creation: 30, 90 or 365 days, or never (`expiresInDays: null`). At most 20 active (unrevoked, unexpired) tokens per user |
+| Invalid | Unknown, malformed, revoked or expired token, or a deactivated user: `401 unauthenticated` with `WWW-Authenticate: Bearer` |
+| Revoked by | `tokens.revoke`; every token of a user when an operator resets their password (AUTH-04) |
+| `lastUsedAt` | Updated at most once a minute |
+| Attribution | `VersionSummary.viaToken` and `Deployment.viaToken` name the token that published or deployed (null through a session) |
+
+```ts
+type ApiToken = { id: Id; name: string; prefix: string; scopes: ('read' | 'draft' | 'deploy')[]
+                  expiresAt: Timestamp | null; lastUsedAt: Timestamp | null; revokedAt: Timestamp | null; createdAt: Timestamp }
+type TokenRef = { id: Id; name: string }
+```
 
 ### 1.7 Shared field rules
 
@@ -172,7 +195,7 @@ type Preset = { id: Id; projectId: Id; name: string; rules: PresetRule[]; isEnab
 
 type VersionSummary = {
   id: Id; projectId: Id; seq: number; label: string; notes: string | null
-  createdBy: UserRef | null; createdAt: Timestamp
+  createdBy: UserRef | null; viaToken: TokenRef | null; createdAt: Timestamp      // ⁺ viaToken (ADR 0023)
   routeCount: number; caseCount: number; bakedBytes: number; isActive: boolean
 }
 type Snapshot = {
@@ -184,7 +207,7 @@ type Snapshot = {
   presets: { id: Id; name: string; priority: number; rules: PresetRule[] }[]                         // enabled presets only
 }
 type Version = VersionSummary & { snapshot: Snapshot }        // baked payloads are never returned
-type Deployment = { id: Id; projectId: Id; versionId: Id | null; versionLabel: string; deployedAt: Timestamp; deployedBy: UserRef | null }
+type Deployment = { id: Id; projectId: Id; versionId: Id | null; versionLabel: string; deployedAt: Timestamp; deployedBy: UserRef | null; viaToken: TokenRef | null }   // ⁺ viaToken (ADR 0023)
 
 type RequestLogEntry = {
   id: Id; projectId: Id; createdAt: Timestamp
@@ -229,28 +252,28 @@ Route identity in a diff is `method` + normalised path; case identity is the cas
 
 ## 3. Control-plane endpoints
 
-Format: **`id` — METHOD path** · Auth · Request · Response · Errors (endpoint-specific, in addition to the global codes and the auth legend's implicit ones).
+Format: **`id` — METHOD path** · Auth · Token (the scope an API token needs, §1.8) · Request · Response · Errors (endpoint-specific, in addition to the global codes and the auth legend's implicit ones).
 
 ### 3.1 System
 
-| `id` | Endpoint | Auth | Response | Errors |
-| --- | --- | --- | --- | --- |
-| `system.instance` ⁺ | `GET /instance` | public | `200 { name: "Mockbench", version: string, allowSignup: boolean, setupRequired: boolean }`. `setupRequired` is true while zero users exist (registration is then open regardless of `ALLOW_SIGNUP`). Lets the login screen decide what to show | — |
-| `system.healthz` | `GET /healthz` and `GET /api/v1/healthz` | public | `200 { status: "ok" }`. Liveness only | — |
-| `system.readyz` | `GET /readyz` and `GET /api/v1/readyz` | public | `200 { status: "ok", db: "up" }` | `503 not_ready` (database unreachable) |
-| `system.openapi` | `GET /api/v1/openapi.json` | public | `200` OpenAPI 3.1 document generated from the registry. Covers the control plane only | — |
+| `id` | Endpoint | Auth | Token | Response | Errors |
+| --- | --- | --- | --- | --- | --- |
+| `system.instance` ⁺ | `GET /instance` | public | read | `200 { name: "Mockbench", version: string, allowSignup: boolean, setupRequired: boolean, hostname: string \| null }`. `setupRequired` is true while zero users exist (registration is then open regardless of `ALLOW_SIGNUP`). Lets the login screen decide what to show. `hostname` ⁺ is `MOCKBENCH_HOSTNAME` (the stable name teammates use to reach this machine, e.g. `legion-pc.local`), or null | — |
+| `system.healthz` | `GET /healthz` and `GET /api/v1/healthz` | public | read | `200 { status: "ok" }`. Liveness only | — |
+| `system.readyz` | `GET /readyz` and `GET /api/v1/readyz` | public | read | `200 { status: "ok", db: "up" }` | `503 not_ready` (database unreachable) |
+| `system.openapi` | `GET /api/v1/openapi.json` | public | read | `200` OpenAPI 3.1 document generated from the registry. Covers the control plane only | — |
 
 `/healthz` and `/readyz` at the root exist for container healthchecks; the `/api/v1/…` aliases exist because the web container only proxies `/api` and `/mock`.
 
 ### 3.2 Auth
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `auth.register` | `POST /auth/register` | public | `{ email, password, name }` | `201 AuthState` + `Set-Cookie` | `403 signup_disabled` (users exist and `ALLOW_SIGNUP=false`) · `409 email_taken` · `429` |
-| `auth.login` | `POST /auth/login` | public | `{ email, password }` | `200 AuthState` + `Set-Cookie` (any existing session cookie on the request is revoked) | `401 invalid_credentials` (unknown email, wrong password **and** deactivated account — indistinguishable) · `429` |
-| `auth.logout` | `POST /auth/logout` | public | none | `204` + clearing `Set-Cookie`. Idempotent: no or stale session is still `204` | — |
-| `auth.me` | `GET /auth/me` | session | — | `200 AuthState` | — |
-| `auth.changePassword` ⁺ | `POST /auth/password` | session | `{ currentPassword, newPassword }` | `204`. All of the user's *other* sessions are revoked | `403 wrong_password` |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `auth.register` | `POST /auth/register` | public | none | `{ email, password, name }` | `201 AuthState` + `Set-Cookie` | `403 signup_disabled` (users exist and `ALLOW_SIGNUP=false`) · `409 email_taken` · `429` |
+| `auth.login` | `POST /auth/login` | public | none | `{ email, password }` | `200 AuthState` + `Set-Cookie` (any existing session cookie on the request is revoked) | `401 invalid_credentials` (unknown email, wrong password **and** deactivated account — indistinguishable) · `429` |
+| `auth.logout` | `POST /auth/logout` | public | none | none | `204` + clearing `Set-Cookie`. Idempotent: no or stale session is still `204` | — |
+| `auth.me` | `GET /auth/me` | session | read | — | `200 AuthState` | — |
+| `auth.changePassword` ⁺ | `POST /auth/password` | session | none | `{ currentPassword, newPassword }` | `204`. All of the user's *other* sessions are revoked | `403 wrong_password` |
 
 ```ts
 type AuthState = { user: User; workspaces: Workspace[] }    // workspaces carry the caller's role
@@ -260,106 +283,114 @@ Registration rules (D3): the **first** user ever registered becomes `owner` of t
 
 ### 3.3 Workspaces
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `workspaces.list` | `GET /workspaces` | session | — | `200 { items: Workspace[], nextCursor: null }` — only the caller's, ordered by `name` asc | — |
-| `workspaces.create` | `POST /workspaces` | session | `{ name, slug? }` (slug derived from name when omitted; collisions get a numeric suffix only in the derived case) | `201 Workspace` (caller is `owner`) | `409 slug_taken` (explicit slug only) |
-| `workspaces.get` ⁺ | `GET /workspaces/:workspaceId` | viewer | — | `200 Workspace` | — |
-| `workspaces.update` ⁺ | `PATCH /workspaces/:workspaceId` | owner | `{ name? }` (`slug` read-only) | `200 Workspace` | — |
-| `workspaces.delete` ⁺ | `DELETE /workspaces/:workspaceId` | owner | — | `204` | `409 workspace_not_empty` (still has projects) |
-| `members.list` | `GET /workspaces/:workspaceId/members` | viewer | — | `200 { items: Member[], nextCursor: null }` ordered by `createdAt` asc | — |
-| `members.add` | `POST /workspaces/:workspaceId/members` | owner | `{ email, role }` — the user must already exist | `201 Member` | `404 user_not_found` · `409 already_member` |
-| `members.update` | `PATCH /workspaces/:workspaceId/members/:memberId` | owner | `{ role? }` | `200 Member` | `409 last_owner` (would leave the workspace with no owner) |
-| `members.remove` | `DELETE /workspaces/:workspaceId/members/:memberId` | owner, **or any member removing their own membership** | — | `204` | `409 last_owner` |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `workspaces.list` | `GET /workspaces` | session | read | — | `200 { items: Workspace[], nextCursor: null }` — only the caller's, ordered by `name` asc | — |
+| `workspaces.create` | `POST /workspaces` | session | draft | `{ name, slug? }` (slug derived from name when omitted; collisions get a numeric suffix only in the derived case) | `201 Workspace` (caller is `owner`) | `409 slug_taken` (explicit slug only) |
+| `workspaces.get` ⁺ | `GET /workspaces/:workspaceId` | viewer | read | — | `200 Workspace` | — |
+| `workspaces.update` ⁺ | `PATCH /workspaces/:workspaceId` | owner | none | `{ name? }` (`slug` read-only) | `200 Workspace` | — |
+| `workspaces.delete` ⁺ | `DELETE /workspaces/:workspaceId` | owner | none | — | `204` | `409 workspace_not_empty` (still has projects) |
+| `members.list` | `GET /workspaces/:workspaceId/members` | viewer | read | — | `200 { items: Member[], nextCursor: null }` ordered by `createdAt` asc | — |
+| `members.add` | `POST /workspaces/:workspaceId/members` | owner | none | `{ email, role }` — the user must already exist | `201 Member` | `404 user_not_found` · `409 already_member` |
+| `members.update` | `PATCH /workspaces/:workspaceId/members/:memberId` | owner | none | `{ role? }` | `200 Member` | `409 last_owner` (would leave the workspace with no owner) |
+| `members.remove` | `DELETE /workspaces/:workspaceId/members/:memberId` | owner, **or any member removing their own membership** | none | — | `204` | `409 last_owner` |
 
 ### 3.4 Projects
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `projects.list` | `GET /projects?workspaceId=<id>&limit&cursor` | viewer of `workspaceId` | `workspaceId` **required** | `200 { items: Project[], nextCursor }` ordered by `createdAt` **asc** | `400 invalid_cursor` |
-| `projects.create` | `POST /projects` | editor of `workspaceId` | `{ workspaceId, name, slug, description?, settings? }` (`settings` partial; defaults fill the rest) | `201 Project` | `409 slug_taken` · `422 slug_reserved` |
-| `projects.getBySlug` ⁺ | `GET /projects/by-slug/:slug` | viewer | — | `200 Project` | — (`404 not_found` also when the caller is not a member of the owning workspace) |
-| `projects.get` | `GET /projects/:projectId` | viewer | — | `200 Project` | — |
-| `projects.update` | `PATCH /projects/:projectId` | editor | `{ name?, description? (nullable), settings?, components? }`. `slug`, `workspaceId` read-only | `200 Project` | — |
-| `projects.delete` | `DELETE /projects/:projectId` | **owner** | — | `204`. Cascades routes, cases, presets, versions, deployments, request logs; evicts the data-plane cache | — |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `projects.list` | `GET /projects?workspaceId=<id>&limit&cursor` | viewer of `workspaceId` | read | `workspaceId` **required** | `200 { items: Project[], nextCursor }` ordered by `createdAt` **asc** | `400 invalid_cursor` |
+| `projects.create` | `POST /projects` | editor of `workspaceId` | draft | `{ workspaceId, name, slug, description?, settings? }` (`settings` partial; defaults fill the rest) | `201 Project` | `409 slug_taken` · `422 slug_reserved` |
+| `projects.getBySlug` ⁺ | `GET /projects/by-slug/:slug` | viewer | read | — | `200 Project` | — (`404 not_found` also when the caller is not a member of the owning workspace) |
+| `projects.get` | `GET /projects/:projectId` | viewer | read | — | `200 Project` | — |
+| `projects.update` | `PATCH /projects/:projectId` | editor | draft | `{ name?, description? (nullable), settings?, components? }`. `slug`, `workspaceId` read-only | `200 Project` | — |
+| `projects.delete` | `DELETE /projects/:projectId` | **owner** | none | — | `204`. Cascades routes, cases, presets, versions, deployments, request logs; evicts the data-plane cache | — |
 
 `projects.update` with `components` validates every component against `schema-core` and rejects a change that would leave a stored case with an unresolved `ref` (`422 validation_failed`, issue code `component_in_use`). Changing `settings` or `components` affects only the **next publish** (D7): live data-plane behaviour comes from the deployed version's snapshot.
 
 ### 3.5 Presets
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `presets.list` | `GET /projects/:projectId/presets` | viewer | — | `200 { items: Preset[], nextCursor: null }` ordered by `priority` desc, `createdAt` asc | — |
-| `presets.create` | `POST /projects/:projectId/presets` | editor | `{ name, rules, isEnabled?=true, priority?=0 }` | `201 Preset` | — |
-| `presets.update` | `PATCH /presets/:presetId` | editor | `{ name?, rules?, isEnabled?, priority? }` | `200 Preset` | — |
-| `presets.delete` | `DELETE /presets/:presetId` | editor | — | `204` | — |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `presets.list` | `GET /projects/:projectId/presets` | viewer | read | — | `200 { items: Preset[], nextCursor: null }` ordered by `priority` desc, `createdAt` asc | — |
+| `presets.create` | `POST /projects/:projectId/presets` | editor | draft | `{ name, rules, isEnabled?=true, priority?=0 }` | `201 Preset` | — |
+| `presets.update` | `PATCH /presets/:presetId` | editor | draft | `{ name?, rules?, isEnabled?, priority? }` | `200 Preset` | — |
+| `presets.delete` | `DELETE /presets/:presetId` | editor | draft | — | `204` | — |
 
 `rules` is validated by the `schema-core` preset validator: each rule has ≥1 of `match.key | match.path | match.type` and exactly one of `value | values | pattern`; `pattern` uses `{n}`, `{n:0N}`, `{key}`. Preset export/import is client-side JSON (a download of `{ name, rules, priority }` and a `presets.create` call) — no dedicated endpoint.
 
 ### 3.6 Routes
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `routes.list` | `GET /projects/:projectId/routes` | viewer | — | `200 { items: Route[], nextCursor: null }` ordered by `sortOrder` asc (creation order; no reorder endpoint in v1) | — |
-| `routes.create` | `POST /projects/:projectId/routes` | editor | `{ method, path, description? }`. Also creates one default case `{ name: "OK", statusCode: 200, schema: empty-object envelope, headers: {}, delayMs: null }` in the same transaction | `201 Route` | `409 route_conflict` (details: `[{ routeId }]` of the existing route) |
-| `routes.get` | `GET /routes/:routeId` | viewer | — | `200 Route` | — |
-| `routes.update` | `PATCH /routes/:routeId` | editor | `{ method?, path?, description? (nullable) }` | `200 Route` | `409 route_conflict` |
-| `routes.delete` | `DELETE /routes/:routeId` | editor | — | `204` (cascades cases) | — |
-| `routes.duplicate` | `POST /routes/:routeId/duplicate` | editor | `{ method?, path? }`. When both are omitted the server derives a free path: same method; append `-copy` to a static last segment, or `/copy` when the last segment is a param; then `-copy-2`, `-copy-3`, … until unique | `201 Route` (a deep copy of every case; the default case stays default) | `409 route_conflict` (explicit `method`/`path` collide) |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `routes.list` | `GET /projects/:projectId/routes` | viewer | read | — | `200 { items: Route[], nextCursor: null }` ordered by `sortOrder` asc (creation order; no reorder endpoint in v1) | — |
+| `routes.create` | `POST /projects/:projectId/routes` | editor | draft | `{ method, path, description? }`. Also creates one default case `{ name: "OK", statusCode: 200, schema: empty-object envelope, headers: {}, delayMs: null }` in the same transaction | `201 Route` | `409 route_conflict` (details: `[{ routeId }]` of the existing route) |
+| `routes.get` | `GET /routes/:routeId` | viewer | read | — | `200 Route` | — |
+| `routes.update` | `PATCH /routes/:routeId` | editor | draft | `{ method?, path?, description? (nullable) }` | `200 Route` | `409 route_conflict` |
+| `routes.delete` | `DELETE /routes/:routeId` | editor | draft | — | `204` (cascades cases) | — |
+| `routes.duplicate` | `POST /routes/:routeId/duplicate` | editor | draft | `{ method?, path? }`. When both are omitted the server derives a free path: same method; append `-copy` to a static last segment, or `/copy` when the last segment is a param; then `-copy-2`, `-copy-3`, … until unique | `201 Route` (a deep copy of every case; the default case stays default) | `409 route_conflict` (explicit `method`/`path` collide) |
 
 The empty-object envelope is `{ "version": 1, "components": {}, "root": { "type": "object", "fields": [] } }`.
 
 ### 3.7 Cases
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `cases.list` | `GET /routes/:routeId/cases` | viewer | — | `200 { items: ResponseCase[], nextCursor: null }` ordered by `sortOrder` asc | — |
-| `cases.create` | `POST /routes/:routeId/cases` | editor | `{ name, statusCode, schema?, headers?, delayMs?, isDefault? }`. `schema` defaults to the empty-object envelope. `isDefault: true` atomically demotes the previous default | `201 ResponseCase` | `409 case_name_taken` |
-| `cases.get` | `GET /cases/:caseId` | viewer | — | `200 ResponseCase` | — |
-| `cases.update` | `PATCH /cases/:caseId` | editor | `{ name?, statusCode?, schema?, headers?, delayMs? (nullable) }`. `isDefault` is read-only here (use `cases.setDefault`) | `200 ResponseCase` | `409 case_name_taken` |
-| `cases.delete` | `DELETE /cases/:caseId` | editor | — | `204` | `409 case_is_default` (a default case cannot be deleted — make another case the default first; therefore a route's last case can never be deleted) |
-| `cases.setDefault` | `POST /cases/:caseId/default` | editor | none | `200 ResponseCase` (now default; previous default demoted in one transaction). Idempotent | — |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cases.list` | `GET /routes/:routeId/cases` | viewer | read | — | `200 { items: ResponseCase[], nextCursor: null }` ordered by `sortOrder` asc | — |
+| `cases.create` | `POST /routes/:routeId/cases` | editor | draft | `{ name, statusCode, schema?, headers?, delayMs?, isDefault? }`. `schema` defaults to the empty-object envelope. `isDefault: true` atomically demotes the previous default | `201 ResponseCase` | `409 case_name_taken` |
+| `cases.get` | `GET /cases/:caseId` | viewer | read | — | `200 ResponseCase` | — |
+| `cases.update` | `PATCH /cases/:caseId` | editor | draft | `{ name?, statusCode?, schema?, headers?, delayMs? (nullable) }`. `isDefault` is read-only here (use `cases.setDefault`) | `200 ResponseCase` | `409 case_name_taken` |
+| `cases.delete` | `DELETE /cases/:caseId` | editor | draft | — | `204` | `409 case_is_default` (a default case cannot be deleted — make another case the default first; therefore a route's last case can never be deleted) |
+| `cases.setDefault` | `POST /cases/:caseId/default` | editor | draft | none | `200 ResponseCase` (now default; previous default demoted in one transaction). Idempotent | — |
 
 A `204` case ignores any body schema: its payload is empty and no body is sent.
 
 ### 3.8 Schema helpers (stateless — no database access)
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `schema.infer` | `POST /schema/infer` | session | `{ sample: <any JSON value> }` | `200 { schema: MockSchemaEnvelope, warnings: { path: string, code: string, message: string }[] }` (rules from DESIGN § Inferring a schema) | `422 validation_failed` with issue code `depth_exceeded` / `node_limit_exceeded` when the sample exceeds the MockSchema limits |
-| `schema.preview` | `POST /schema/preview` | session | `{ schema: MockSchemaEnvelope, settings?: Partial<ProjectSettings>, components?: Record<string, MockNode>, presets?: { rules: PresetRule[], priority?: number }[], projectId?: Id }` (`projectId` feeds UUID v5 generation; default is the all-zero UUID) | `200 { json: string, generatorVersion: number }` — `json` is the generated body serialised with 2-space indent, **key order preserved** | `422 validation_failed` (schema invalid or over limits) |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `schema.infer` | `POST /schema/infer` | session | read | `{ sample: <any JSON value> }` | `200 { schema: MockSchemaEnvelope, warnings: { path: string, code: string, message: string }[] }` (rules from DESIGN § Inferring a schema) | `422 validation_failed` with issue code `depth_exceeded` / `node_limit_exceeded` when the sample exceeds the MockSchema limits |
+| `schema.preview` | `POST /schema/preview` | session | read | `{ schema: MockSchemaEnvelope, settings?: Partial<ProjectSettings>, components?: Record<string, MockNode>, presets?: { rules: PresetRule[], priority?: number }[], projectId?: Id }` (`projectId` feeds UUID v5 generation; default is the all-zero UUID) | `200 { json: string, generatorVersion: number }` — `json` is the generated body serialised with 2-space indent, **key order preserved** | `422 validation_failed` (schema invalid or over limits) |
 
 The browser normally calls `schema-core` directly; these endpoints exist for API consumers and tests.
 
 ### 3.9 Versions, deploy, cache
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `versions.list` | `GET /projects/:projectId/versions` | viewer | — | `200 { items: VersionSummary[], nextCursor }` ordered by `createdAt` **desc** | `400 invalid_cursor` |
-| `versions.publish` | `POST /projects/:projectId/versions` | editor | `{ label?, notes? }`. `label` 1–80 chars, free text; default `v<seq>` where `seq` is the project's next sequence number. Publishing does **not** deploy | `201 Version` | `409 label_taken` · `422 empty_project` (no routes) · `422 publish_invalid` — details: `{ routeId, method, path, caseId, caseName, issues: ValidationIssue[] }[]`, one per offending case; no version is created · `422 baked_too_large` (ADR 0021): the baked payload would exceed 64 MiB; details: `{ routeId, method, path, caseId, caseName, bytes }[]`, the 10 largest cases, largest first; checked after `publish_invalid`; never in `random` mode; no version is created |
-| `versions.get` | `GET /versions/:versionId` | viewer | — | `200 Version` (with `snapshot`) | — |
-| `versions.delete` | `DELETE /versions/:versionId` | editor | — | `204` | `409 version_active` · `409 version_referenced` (a retained request-log row still references it) |
-| `versions.diff` | `GET /versions/:fromId/diff/:toId` | viewer of both (must be the same project) | — | `200 VersionDiff` | `422 versions_different_projects` |
-| `deploy.create` | `POST /projects/:projectId/deploy` | editor | `{ versionId }` | `200 Deployment`. Sets `active_version_id`, appends a `deployments` row, evicts the data-plane cache entry. Rollback is the same call with an older id. Deploying the version that is already active is a no-op: `200` with the latest existing `Deployment`, no new row | `404 version_not_found` (also when it belongs to another project) |
-| `deployments.list` | `GET /projects/:projectId/deployments` | viewer | — | `200 { items: Deployment[], nextCursor }` ordered by `createdAt` **desc** | `400 invalid_cursor` |
-| `cache.flush` | `POST /projects/:projectId/cache/flush` | editor | none | `204`. Drops the project's cache entry and slug index on this instance | — |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `versions.list` | `GET /projects/:projectId/versions` | viewer | read | — | `200 { items: VersionSummary[], nextCursor }` ordered by `createdAt` **desc** | `400 invalid_cursor` |
+| `versions.publish` | `POST /projects/:projectId/versions` | editor | draft | `{ label?, notes? }`. `label` 1–80 chars, free text; default `v<seq>` where `seq` is the project's next sequence number. Publishing does **not** deploy | `201 Version` | `409 label_taken` · `422 empty_project` (no routes) · `422 publish_invalid` — details: `{ routeId, method, path, caseId, caseName, issues: ValidationIssue[] }[]`, one per offending case; no version is created · `422 baked_too_large` (ADR 0021): the baked payload would exceed 64 MiB; details: `{ routeId, method, path, caseId, caseName, bytes }[]`, the 10 largest cases, largest first; checked after `publish_invalid`; never in `random` mode; no version is created |
+| `versions.get` | `GET /versions/:versionId` | viewer | read | — | `200 Version` (with `snapshot`) | — |
+| `versions.delete` | `DELETE /versions/:versionId` | editor | none | — | `204` | `409 version_active` · `409 version_referenced` (a retained request-log row still references it) |
+| `versions.diff` | `GET /versions/:fromId/diff/:toId` | viewer of both (must be the same project) | read | — | `200 VersionDiff` | `422 versions_different_projects` |
+| `deploy.create` | `POST /projects/:projectId/deploy` | editor | deploy | `{ versionId }` | `200 Deployment`. Sets `active_version_id`, appends a `deployments` row, evicts the data-plane cache entry. Rollback is the same call with an older id. Deploying the version that is already active is a no-op: `200` with the latest existing `Deployment`, no new row | `404 version_not_found` (also when it belongs to another project) |
+| `deployments.list` | `GET /projects/:projectId/deployments` | viewer | read | — | `200 { items: Deployment[], nextCursor }` ordered by `createdAt` **desc** | `400 invalid_cursor` |
+| `cache.flush` | `POST /projects/:projectId/cache/flush` | editor | draft | none | `204`. Drops the project's cache entry and slug index on this instance | — |
 
 ### 3.10 Request log
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `requests.list` | `GET /projects/:projectId/requests` | viewer | Query: `limit`, `cursor`, plus filters (all optional, ANDed): `status` (`200`, or a class `2xx`/`4xx`/`5xx`), `method`, `path` (case-insensitive substring), `since` (timestamp), `mockError` (`true` = only mock-server-generated responses) | `200 { items: RequestLogEntry[], nextCursor }` ordered by `createdAt` **desc** | `400 invalid_cursor` |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `requests.list` | `GET /projects/:projectId/requests` | viewer | read | Query: `limit`, `cursor`, plus filters (all optional, ANDed): `status` (`200`, or a class `2xx`/`4xx`/`5xx`), `method`, `path` (case-insensitive substring), `since` (timestamp), `mockError` (`true` = only mock-server-generated responses) | `200 { items: RequestLogEntry[], nextCursor }` ordered by `createdAt` **desc** | `400 invalid_cursor` |
 
 Retention (env `LOG_RETENTION_DAYS`=7, `LOG_RETENTION_ROWS`=1000 per project; whichever removes more) is applied by a job inside the api process.
 
 ### 3.11 Project export / import
 
-| `id` | Endpoint | Auth | Request | Response | Errors |
-| --- | --- | --- | --- | --- | --- |
-| `projects.export` | `GET /projects/:projectId/export` | viewer | — | `200 ProjectExport` with `Content-Disposition: attachment; filename="<slug>.mockbench.json"`. Key order is fixed (as declared in §2); routes in `sortOrder`, cases in `sortOrder`. Contains the **draft** and presets, never versions or ids | — |
-| `projects.import` | `POST /projects/import` | editor of `workspaceId` | `{ workspaceId, document: ProjectExport, slug?, name? }` — `slug`/`name` override the document's. Creates the project, presets, routes and cases in one transaction, minting new ids | `201 Project` | `409 slug_taken` · `422 import_invalid` — details: `ValidationIssue[]` (schema failures and route-collision issues; nothing is created) · `422 slug_reserved` |
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `projects.export` | `GET /projects/:projectId/export` | viewer | read | — | `200 ProjectExport` with `Content-Disposition: attachment; filename="<slug>.mockbench.json"`. Key order is fixed (as declared in §2); routes in `sortOrder`, cases in `sortOrder`. Contains the **draft** and presets, never versions or ids | — |
+| `projects.import` | `POST /projects/import` | editor of `workspaceId` | draft | `{ workspaceId, document: ProjectExport, slug?, name? }` — `slug`/`name` override the document's. Creates the project, presets, routes and cases in one transaction, minting new ids | `201 Project` | `409 slug_taken` · `422 import_invalid` — details: `ValidationIssue[]` (schema failures and route-collision issues; nothing is created) · `422 slug_reserved` |
 
 `POST /projects/import` is registered before `POST /projects/:projectId/...` routes; `import` is not a UUID so it never collides with `:projectId`.
+
+### 3.12 API tokens ⁺ (ADR 0023)
+
+| `id` | Endpoint | Auth | Token | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tokens.list` ⁺ | `GET /tokens` | session | none | — | `200 { items: ApiToken[], nextCursor: null }` — only the caller's, newest first, including revoked and expired ones. Never the secret or its hash | — |
+| `tokens.create` ⁺ | `POST /tokens` | session | none | `{ name (1–60), scopes: ("read" \| "draft" \| "deploy")[] (must include "read", no repeats), expiresInDays: 30 \| 90 \| 365 \| null }` | `201 { token: ApiToken, secret: string }`. The secret is never shown again | `409 token_limit` (20 active tokens already) |
+| `tokens.revoke` ⁺ | `DELETE /tokens/:tokenId` | session | none | — | `204`. Idempotent: revoking a revoked token is `204` | — (`404 not_found` for another user's token) |
 
 ---
 

@@ -253,3 +253,22 @@ Mocks are served at `/mock/...` on the same host and port as the SPA, and a case
 - **`pnpm-lock.yaml` and the Drizzle migration journal** are inevitable merge hotspots with five parallel teams; handled by Core regenerating, not by teams hand-merging (TEAMS.md §2.2–2.3).
 - **Phase 1 is large (14 units) and serial in places.** That is the cost of the three freezes; the parallel groups in § 1 are the mitigation. If it feels too heavy, the one safe cut is to ship `seeded`/`random` modes as *validated settings that fall back to deterministic with a warning* in Phase 1 and implement them in a Phase-2 unit — but that makes schema-core *not* fully implemented at the freeze, contrary to your brief, so I have not done it.
 - **Project name collision** (DESIGN §Working name asks to check npm/GitHub/domain): "Mockbench" is already chosen; the check has not been done by me.
+
+---
+
+## 10. Phase 6 — AI agent access   *(ADR 0023, accepted 2026-12-04)*
+
+Lets MCP clients (Claude Code and others) drive Mockbench with personal API tokens. The scope, the exposure matrix and the tool catalog are in `docs/AGENT-ACCESS.md`. The owner accepted ADR 0023 on 2026-12-04.
+
+| ID | Unit | Depends on | Size | Owner |
+| --- | --- | --- | --- | --- |
+| AUTH-05 | API tokens: `api_tokens`, bearer auth, `tokenScope` on every endpoint, `tokens.*`, `insufficient_scope`, `viaToken`, `MOCKBENCH_HOSTNAME` | AUTH-01, AUTH-02, AUTH-04, RUN-03 | L | Core + Auth |
+| AUTH-06 | Tokens screen `/account/tokens`, "Connect an AI agent" panel, setup-script hostname prompt | AUTH-05, AUTH-03 | M | Core + Auth |
+| MCP-01 | MCP router at `/api/v1/mcp`: transport, bearer gate, loopback client, error mapping, caps, logging, coverage test, `whoami` | AUTH-05 | M | Core + Agent |
+| MCP-02 | Discovery tools, resources, server instructions | MCP-01 | M | Agent |
+| MCP-03 | Authoring tools: projects, routes, cases (`example` shortcut), presets, previews | MCP-01 | M | Agent |
+| MCP-04 | Release and testing tools: publish, diff, deploy/rollback, cache, `call_mock`, request log | MCP-01 | M | Agent |
+| MCP-05 | End-to-end agent scenario in CI, prompts, README "Use with an AI agent" and "Stable address" | MCP-02, MCP-03, MCP-04, AUTH-06 | M | Core |
+
+Order: AUTH-05 → (AUTH-06 ∥ MCP-01) → (MCP-02 ∥ MCP-03 ∥ MCP-04) → MCP-05. **Phase 6 adds 7 units (63 in all).** Contract impact: 53 → 56 endpoints, one new global error, one new registry field, one new table, two foreign-key columns, one new runtime dependency (`@modelcontextprotocol/sdk`).
+

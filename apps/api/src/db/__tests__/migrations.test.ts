@@ -16,22 +16,23 @@ describe('migrations apply from an empty database', () => {
     const first = await t.one<{ n: string }>(
       'SELECT count(*) AS n FROM drizzle.__drizzle_migrations',
     )
-    expect(Number(first.n)).toBe(3)
+    expect(Number(first.n)).toBe(4)
 
     await migrate(t.db, { migrationsFolder })
     const second = await t.one<{ n: string }>(
       'SELECT count(*) AS n FROM drizzle.__drizzle_migrations',
     )
-    expect(Number(second.n)).toBe(3)
+    expect(Number(second.n)).toBe(4)
   })
 
-  it('creates exactly the eleven application tables', async () => {
+  it('creates exactly the twelve application tables', async () => {
     const r = await t.pool.query(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`,
     )
     const names = r.rows.map((x: { table_name: string }) => x.table_name)
     expect(names).toEqual(
       [
+        'api_tokens',
         'data_presets',
         'deployments',
         'projects',
@@ -45,6 +46,6 @@ describe('migrations apply from an empty database', () => {
         'workspaces',
       ].sort(),
     )
-    expect(Object.keys(allTables)).toHaveLength(11)
+    expect(Object.keys(allTables)).toHaveLength(12)
   })
 })

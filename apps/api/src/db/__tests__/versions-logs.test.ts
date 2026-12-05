@@ -59,6 +59,64 @@ describe('versions, deployments and request_logs', () => {
     expect(r.label).toBe('v1')
   })
 
+  const makeToken = async (userId: string) =>
+    (
+      await t.one<{ id: string }>(
+        `INSERT INTO api_tokens (user_id, name, prefix, token_hash, scopes)
+         VALUES ($1, 'agent', 'mbk_x', md5(random()::text), array['read','draft'])
+         RETURNING id`,
+        [userId],
+      )
+    ).id
+
+  it('deleting the API token that published a version nulls created_by_token_id (ADR 0023)', async () => {
+    const user = await t.make.user()
+    const v = await t.make.version({ createdBy: user })
+    const token = await makeToken(user)
+    // Setting the column is itself an UPDATE, so the row is inserted with it in the real code;
+    // here the trigger is bypassed for the fixture only.
+    await t.q('ALTER TABLE versions DISABLE TRIGGER versions_immutable')
+    await t.q('UPDATE versions SET created_by_token_id = $2 WHERE id = $1', [v, token])
+    await t.q('ALTER TABLE versions ENABLE TRIGGER versions_immutable')
+    await t.q('DELETE FROM api_tokens WHERE id = $1', [token])
+    const r = await t.one<{ created_by_token_id: string | null; created_by: string | null }>(
+      'SELECT created_by_token_id, created_by FROM versions WHERE id = $1',
+      [v],
+    )
+    expect(r.created_by_token_id).toBeNull()
+    expect(r.created_by).toBe(user)
+  })
+
+  it('still refuses to change created_by_token_id to another token, or alongside another column', async () => {
+    const user = await t.make.user()
+    const v = await t.make.version({ createdBy: user })
+    const [a, b] = [await makeToken(user), await makeToken(user)]
+    await t.q('ALTER TABLE versions DISABLE TRIGGER versions_immutable')
+    await t.q('UPDATE versions SET created_by_token_id = $2 WHERE id = $1', [v, a])
+    await t.q('ALTER TABLE versions ENABLE TRIGGER versions_immutable')
+    expect(
+      await pgErrorCode(t.q('UPDATE versions SET created_by_token_id = $2 WHERE id = $1', [v, b])),
+    ).toBe(RESTRICT_VIOLATION)
+    expect(
+      await pgErrorCode(
+        t.q(`UPDATE versions SET created_by_token_id = NULL, label = 'x' WHERE id = $1`, [v]),
+      ),
+    ).toBe(RESTRICT_VIOLATION)
+  })
+
+  it('api_tokens: scopes must include read and stay within read/draft/deploy', async () => {
+    const user = await t.make.user()
+    const insert = (scopes: string) =>
+      t.q(
+        `INSERT INTO api_tokens (user_id, name, prefix, token_hash, scopes)
+         VALUES ($1, 'n', 'p', md5(random()::text), ${scopes})`,
+        [user],
+      )
+    expect(await pgErrorCode(insert(`array['draft']`))).toBe('23514')
+    expect(await pgErrorCode(insert(`array['read','admin']`))).toBe('23514')
+    await insert(`array['read','deploy']`)
+  })
+
   it('seq and label are unique per project and may repeat across projects', async () => {
     const p1 = await t.make.project()
     const p2 = await t.make.project()

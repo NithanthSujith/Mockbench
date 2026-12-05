@@ -152,7 +152,7 @@ export function ruleFromDraft(
   return { rule: parsed.data }
 }
 
-export function nameProblem(name: string): string | undefined {
+export function presetNameProblem(name: string): string | undefined {
   const t = name.trim()
   if (t === '') return 'Name the preset.'
   if (t.length > 80) return 'Use 80 characters or fewer.'
@@ -252,7 +252,7 @@ export interface PresetFile {
   rules: PresetRule[]
 }
 
-export function exportFileName(name: string): string {
+export function presetFileName(name: string): string {
   const base =
     [...name.trim()]
       .map((c) => (c.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(c) ? '-' : c))
@@ -261,7 +261,7 @@ export function exportFileName(name: string): string {
   return `${base}.preset.json`
 }
 
-export function exportText(file: PresetFile): string {
+export function presetFileText(file: PresetFile): string {
   return `${JSON.stringify({ name: file.name, priority: file.priority, rules: file.rules }, null, 2)}\n`
 }
 
@@ -286,7 +286,7 @@ export function parseImport(text: string): ImportResult {
   const obj = raw as Record<string, unknown>
   const issues: string[] = []
   const name = typeof obj.name === 'string' ? obj.name.trim() : ''
-  if (typeof obj.name !== 'string' || nameProblem(name) !== undefined) {
+  if (typeof obj.name !== 'string' || presetNameProblem(name) !== undefined) {
     issues.push('name: must be a string of 1 to 80 characters.')
   }
   const priority = obj.priority === undefined ? 0 : obj.priority
