@@ -126,8 +126,24 @@ export const Member = z
   .meta({ id: 'Member' })
 export type Member = z.infer<typeof Member>
 
+/** The API token a request came through (MCP-01 `whoami`); only on auth.me called with a token. */
+export const TokenInfo = z
+  .strictObject({
+    id: Id,
+    name: z.string(),
+    scopes: z.array(TokenScopeEnum),
+    expiresAt: Timestamp.nullable(),
+  })
+  .meta({ id: 'TokenInfo' })
+export type TokenInfo = z.infer<typeof TokenInfo>
+
 export const AuthState = z
-  .strictObject({ user: User, workspaces: z.array(Workspace) })
+  .strictObject({
+    user: User,
+    workspaces: z.array(Workspace),
+    /** Present only when auth.me is called with an API token; never with a session. */
+    token: TokenInfo.optional(),
+  })
   .meta({ id: 'AuthState' })
 export type AuthState = z.infer<typeof AuthState>
 

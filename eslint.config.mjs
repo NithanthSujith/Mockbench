@@ -131,4 +131,24 @@ export default tseslint.config(
     files: ['apps/web/src/lib/api/**'],
     rules: { 'no-restricted-globals': 'off' },
   },
+
+  // Rule 5 — the MCP layer is a loopback API client (MCP-01, AGENT-ACCESS §3): it never imports a
+  // control-plane or data-plane module, only api-contract, schema-core, http/ and config.
+  {
+    files: ['apps/api/src/mcp/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/modules', '**/modules/**'],
+              message:
+                'apps/api/src/mcp reaches Mockbench only through the loopback client (./client.ts), never by importing modules.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 )

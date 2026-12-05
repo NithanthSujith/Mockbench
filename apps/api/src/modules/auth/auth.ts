@@ -1,13 +1,14 @@
 // Auth handlers (AUTH-02): register, login, logout, me, changePassword.
 import { asc, count, eq, like, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { users, workspaceMembers, workspaces } from '../../db/schema'
+import { apiTokens, users, workspaceMembers, workspaces } from '../../db/schema'
 import { authOf } from '../../http/auth'
 import { HttpError } from '../../http/errors'
 import type { ApiContext } from '../../http/types'
 import { clearSessionCookie, setSessionCookie } from './cookies'
 import { hashPassword, verifyDummy, verifyPassword } from './passwords'
 import { createSessionService } from './sessions'
+import { toApiToken } from './tokens'
 
 type UserRow = typeof users.$inferSelect
 
@@ -144,10 +145,17 @@ export async function logout(ctx: ApiContext) {
 }
 
 export async function me(ctx: ApiContext) {
-  const { userId } = authOf(ctx)
+  const { userId, tokenId } = authOf(ctx)
   const [user] = await ctx.db.select().from(users).where(eq(users.id, userId))
   if (!user) throw new HttpError(401, 'unauthenticated', 'Sign in to continue.')
-  return { status: 200 as const, body: await authState(ctx.db, user) }
+  const body = await authState(ctx.db, user)
+  if (!tokenId) return { status: 200 as const, body }
+  // Called with an API token (MCP-01 whoami): say which token and what it may do.
+  const [row] = await ctx.db.select().from(apiTokens).where(eq(apiTokens.id, tokenId))
+  if (!row) throw new HttpError(401, 'unauthenticated', 'Sign in to continue.')
+  const { id, name, scopes, expiresAt } = toApiToken(row)
+  const token = { id, name, scopes, expiresAt }
+  return { status: 200 as const, body: { ...body, token } }
 }
 
 export async function changePassword(
