@@ -24,32 +24,13 @@ import {
 } from '../../../components/ui'
 import { api } from '../../../lib/api/client'
 import { isApiError } from '../../../lib/api/errors'
+import { downloadJson, readFileText } from '../../../lib/json-file'
 import { qk } from '../../../lib/query-keys'
 import { Editor } from '../../../shell/columns'
 import { useCurrentWorkspace } from '../../projects/queries'
 import { PresetEditor, type EditorTarget } from '../PresetEditor'
 import { usePresets } from '../queries'
 import { presetFileName, presetFileText, parseImport } from '../rules'
-
-function readText(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result ?? ''))
-    reader.onerror = () => reject(reader.error ?? new Error('read failed'))
-    reader.readAsText(file)
-  })
-}
-
-/** Client-side download: a data URL works on a LAN IP over HTTP, where blob/clipboard APIs may not. */
-function download(name: string, text: string): void {
-  const a = document.createElement('a')
-  a.href = `data:application/json;charset=utf-8,${encodeURIComponent(text)}`
-  a.download = name
-  a.rel = 'noopener'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-}
 
 function EnableSwitch({
   preset,
@@ -261,7 +242,7 @@ export function PresetsScreen() {
     setImportIssues(null)
     let text: string
     try {
-      text = await readText(file)
+      text = await readFileText(file)
     } catch {
       setImportIssues(['The file could not be read.'])
       return
@@ -421,7 +402,7 @@ export function PresetsScreen() {
                         size="sm"
                         aria-label={`Export ${preset.name}`}
                         onClick={() =>
-                          download(
+                          downloadJson(
                             presetFileName(preset.name),
                             presetFileText({
                               name: preset.name,

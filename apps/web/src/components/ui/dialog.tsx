@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { Dialog as Dlg } from 'radix-ui'
 import type { ComponentPropsWithoutRef, HTMLAttributes, ReactNode } from 'react'
+import { Button } from './button'
 import { cn } from './cn'
 import { IconButton } from './icon-button'
 
@@ -54,4 +55,36 @@ export function DialogContent({
 
 export function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('mt-4 flex flex-wrap justify-end gap-2', className)} {...props} />
+}
+
+/**
+ * The bottom of a create/import form dialog: the form-level failure (if any) as an alert, then
+ * Cancel and the submit button. Render it as the last child of the dialog's `<form>`.
+ */
+export function FormDialogFooter({
+  failure,
+  submitLabel,
+  canSubmit,
+}: {
+  failure: string | null
+  submitLabel: ReactNode
+  canSubmit: boolean
+}) {
+  return (
+    <>
+      {failure ? (
+        <p role="alert" className="m-0 text-small text-bad">
+          {failure}
+        </p>
+      ) : null}
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button variant="ghost">Cancel</Button>
+        </DialogClose>
+        <Button type="submit" disabled={!canSubmit}>
+          {submitLabel}
+        </Button>
+      </DialogFooter>
+    </>
+  )
 }

@@ -1,15 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  Field,
-  Input,
-} from '../../components/ui'
+import { Dialog, DialogContent, FormDialogFooter, Field, Input } from '../../components/ui'
 import { api } from '../../lib/api/client'
 import { isApiError } from '../../lib/api/errors'
 import { qk } from '../../lib/query-keys'
@@ -77,19 +69,7 @@ function NewWorkspaceForm({ onDone }: { onDone: () => void }) {
           }}
         />
       </Field>
-      {failure ? (
-        <p role="alert" className="m-0 text-small text-bad">
-          {failure}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button variant="ghost">Cancel</Button>
-        </DialogClose>
-        <Button type="submit" disabled={!canSubmit}>
-          Create workspace
-        </Button>
-      </DialogFooter>
+      <FormDialogFooter failure={failure} submitLabel="Create workspace" canSubmit={canSubmit} />
     </form>
   )
 }

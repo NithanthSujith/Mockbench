@@ -1,17 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState, type ChangeEvent, type FormEvent } from 'react'
-import {
-  Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  Field,
-  Input,
-} from '../../components/ui'
+import { Dialog, DialogContent, FormDialogFooter, Field, Input } from '../../components/ui'
 import { api } from '../../lib/api/client'
 import { isApiError } from '../../lib/api/errors'
+import { readFileText } from '../../lib/json-file'
 import { qk } from '../../lib/query-keys'
 import {
   formatPath,
@@ -21,15 +14,6 @@ import {
   type ReadFile,
 } from './project-file'
 import { SLUG_TAKEN_MESSAGE, slugProblem } from './slug'
-
-function readText(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result ?? ''))
-    reader.onerror = () => reject(reader.error ?? new Error('read failed'))
-    reader.readAsText(file)
-  })
-}
 
 function IssueList({ issues }: { issues: ImportIssue[] }) {
   return (
@@ -69,7 +53,7 @@ function ImportForm({ workspaceId, onDone }: { workspaceId: string; onDone: () =
     if (!chosen) return
     setFileName(chosen.name)
     try {
-      const result = readProjectFile(await readText(chosen))
+      const result = readProjectFile(await readFileText(chosen))
       if (!result.ok) {
         setIssues(result.issues)
         return
@@ -183,19 +167,7 @@ function ImportForm({ workspaceId, onDone }: { workspaceId: string; onDone: () =
           <IssueList issues={issues} />
         </div>
       ) : null}
-      {failure ? (
-        <p role="alert" className="m-0 text-small text-bad">
-          {failure}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button variant="ghost">Cancel</Button>
-        </DialogClose>
-        <Button type="submit" disabled={!canSubmit}>
-          Import project
-        </Button>
-      </DialogFooter>
+      <FormDialogFooter failure={failure} submitLabel="Import project" canSubmit={canSubmit} />
     </form>
   )
 }
