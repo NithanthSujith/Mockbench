@@ -3,7 +3,7 @@
 // Authorization header. So every rule the web UI obeys applies to agents unchanged.
 //
 // Method, path and body come from the endpoint REGISTRY, never from hand-written paths, and each
-// 2xx response is parsed with the registry's response schema.
+// 2xx response is validated with the registry's response schema, then returned unchanged.
 import { registry as defaultRegistry } from '@mockbench/api-contract'
 import type { EndpointDef, ErrorEnvelope, Registry } from '@mockbench/api-contract'
 
@@ -43,7 +43,7 @@ export interface MockResponse {
 }
 
 export interface LoopbackClient {
-  /** Calls one registry endpoint; resolves with its parsed 2xx body, throws LoopbackError otherwise. */
+  /** Calls one registry endpoint; resolves with its validated 2xx body as sent, throws LoopbackError otherwise. */
   call(endpointId: string, input?: CallInput): Promise<unknown>
   /** Calls the data plane at `/mock/:slug/<path>` (MCP-04 call_mock). Never an arbitrary URL. */
   callMock(
@@ -142,7 +142,12 @@ export function createLoopbackClient(options: LoopbackOptions): LoopbackClient {
         throw new LoopbackError(res.status, toEnvelope(res.status, text), retryAfter(res))
       const schema = endpoint.responses[res.status]
       if (!schema || text === '') return undefined
-      return schema.parse(JSON.parse(text))
+      // Validated against the registry, but returned as the control plane sent it: Zod would rebuild
+      // objects in schema key order, and the agent should see exactly what REST returns (MCP-02:
+      // export_project equals the REST export byte for byte). No response schema transforms values.
+      const json: unknown = JSON.parse(text)
+      schema.parse(json)
+      return json
     },
 
     async callMock(slug, method, path, opts = {}) {

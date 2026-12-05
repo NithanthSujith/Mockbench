@@ -12,7 +12,7 @@ import type { LoopbackClient } from './client'
 /** Serialised tool output past this many bytes is replaced by `{ truncated: true, hint }`. */
 export const OUTPUT_CAP_BYTES = 100 * 1024
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** What a tool's `run` gets besides its input. */
 export interface ToolContext {

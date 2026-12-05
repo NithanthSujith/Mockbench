@@ -8,8 +8,9 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { AuthState } from '@mockbench/api-contract'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
 import express from 'express'
 import type { NextFunction, Request, Response, Router } from 'express'
 import pkg from '../../package.json' with { type: 'json' }
@@ -18,9 +19,14 @@ import { IMPORT_BODY_LIMIT, readJsonBody } from '../http/body'
 import { HttpError, errorBody, isHttpError } from '../http/errors'
 import type { Logger } from '../http/logger'
 import { LoopbackError, createLoopbackClient } from './client'
-import { makeResolveProject, runTool } from './tool'
+import { DOC_RESOURCES, INSTRUCTIONS } from './docs'
+import { capOutput, makeResolveProject, runTool } from './tool'
 import type { ToolDef } from './tool'
 import { tools as defaultTools } from './tools'
+import { projectOverview } from './tools/discovery'
+
+/** JSON-RPC code for a resource that does not exist (or that the caller cannot see). */
+const RESOURCE_NOT_FOUND = -32002
 
 export interface McpRouterDeps {
   config: Config
@@ -124,8 +130,13 @@ export function mcpRouter(deps: McpRouterDeps): Router {
       return writeHead(401, ...rest)
     }) as typeof res.writeHead
 
-    const server = new McpServer({ name: 'mockbench', version: pkg.version })
+    const server = new McpServer(
+      { name: 'mockbench', version: pkg.version },
+      { instructions: INSTRUCTIONS },
+    )
     const resolveProject = makeResolveProject(client)
+    const requestHost = req.get('host')
+    const requestProtocol = req.protocol
     for (const tool of toolset) {
       server.registerTool(
         tool.name,
@@ -145,8 +156,8 @@ export function mcpRouter(deps: McpRouterDeps): Router {
               client,
               config,
               caller: who,
-              requestHost: req.get('host'),
-              requestProtocol: req.protocol,
+              requestHost,
+              requestProtocol,
               resolveProject,
             },
             {
@@ -161,6 +172,46 @@ export function mcpRouter(deps: McpRouterDeps): Router {
         },
       )
     }
+
+    // Resources (AGENT-ACCESS §7.2): three static documents, and every project as a live overview.
+    for (const doc of DOC_RESOURCES) {
+      server.registerResource(
+        doc.name,
+        doc.uri,
+        { title: doc.title, description: doc.description, mimeType: 'text/markdown' },
+        (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: doc.text }] }),
+      )
+    }
+    server.registerResource(
+      'project',
+      new ResourceTemplate('mockbench://projects/{slug}', { list: undefined }),
+      {
+        title: 'Project overview',
+        description:
+          'The same JSON as get_project_overview: settings, components, routes with case summaries, latest deployment, mockBaseUrl.',
+        mimeType: 'application/json',
+      },
+      async (uri, { slug }) => {
+        try {
+          const overview = await projectOverview(String(slug), {
+            client,
+            config,
+            requestHost,
+            requestProtocol,
+          })
+          const text = JSON.stringify(capOutput(overview), null, 2)
+          return { contents: [{ uri: uri.href, mimeType: 'application/json', text }] }
+        } catch (err) {
+          if (!(err instanceof LoopbackError)) throw err
+          if (err.status === 401) revokedMidRequest = true
+          const code = err.status === 404 ? RESOURCE_NOT_FOUND : ErrorCode.InvalidRequest
+          throw new McpError(code, err.envelope.message, {
+            httpStatus: err.status,
+            ...err.envelope,
+          })
+        }
+      },
+    )
 
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

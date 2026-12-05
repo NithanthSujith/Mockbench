@@ -20,7 +20,7 @@ Size: M
 - **Loopback client, `apps/api/src/mcp/client.ts`:**
   - `call(endpointId, input)` builds method, path and body from the **registry** entry (no hand-written paths).
   - It sends to `http://127.0.0.1:${config.port}/api/v1…`, forwarding `Authorization` and `X-Request-Id`.
-  - It parses the response with the registry's response schema.
+  - It validates the response with the registry's response schema. (Amended by MCP-02: it then returns the JSON as sent, so key order matches REST.)
   - `callMock(slug, method, path, …)` exists for MCP-04.
   - The 10 s timeout is constant.
 - **Tool frame, `apps/api/src/mcp/tool.ts`.** `defineTool({ name, title, description, input, annotations, endpoints, run })`, where `endpoints` lists the registry ids the tool reaches. It also provides:
