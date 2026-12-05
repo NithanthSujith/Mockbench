@@ -17,6 +17,7 @@ import { createLogger } from '../http/logger'
 import { createTokenService } from '../modules/auth/tokens'
 import type { TokenScope } from '@mockbench/api-contract'
 import type { ModuleMap } from '../modules'
+import { createRequestLogWriter } from '../modules/dataplane/request-log'
 import { assertContract, pathFor } from './contract'
 import type { ResponseLike } from './contract'
 import { factories } from './factories'
@@ -88,6 +89,8 @@ export interface TestApp {
   ): Promise<TestToken>
   /** A supertest client that authenticates with `Authorization: Bearer <secret>` and nothing else. */
   bearer(secret: string): TestClient
+  /** Writes pending request-log entries now (with `requestLog: true`; a no-op otherwise). */
+  flushRequestLog(): Promise<void>
   /** Path for an endpoint id with params filled in (see testing/contract.ts). */
   pathFor: typeof pathFor
   /** Fails unless `res` is a response the contract allows for `endpointId`; returns the parsed body. */
@@ -107,6 +110,8 @@ export interface TestAppOptions {
   endpoints?: readonly EndpointDef[]
   trace?: (step: string) => void
   deps?: Partial<AppDeps>
+  /** Record data-plane requests in `request_logs`, as server.ts does (off by default). */
+  requestLog?: boolean
 }
 
 export async function testApp(opts: TestAppOptions = {}): Promise<TestApp> {
@@ -115,6 +120,7 @@ export async function testApp(opts: TestAppOptions = {}): Promise<TestApp> {
     const config = testConfig(t.url, opts.env)
     const logs = logSink()
     const logger = createLogger(config, logs.stream as unknown as DestinationStream)
+    const requestLog = opts.requestLog ? createRequestLogWriter({ db: t.db, logger }) : null
     const app = createApp({
       config,
       db: t.db,
@@ -123,6 +129,7 @@ export async function testApp(opts: TestAppOptions = {}): Promise<TestApp> {
       modules: opts.modules,
       endpoints: opts.endpoints,
       trace: opts.trace,
+      ...(requestLog ? { requestLog } : {}),
       ...opts.deps,
     })
     const agent = request(app)
@@ -172,7 +179,13 @@ export async function testApp(opts: TestAppOptions = {}): Promise<TestApp> {
       }),
       pathFor,
       assertContract,
-      drop: () => t.drop(),
+      flushRequestLog: async () => {
+        await requestLog?.flush()
+      },
+      drop: async () => {
+        await requestLog?.stop()
+        await t.drop()
+      },
     }
   } catch (e) {
     await t.drop().catch(() => {})

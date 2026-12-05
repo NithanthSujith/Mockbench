@@ -1,6 +1,6 @@
 # MCP-03 — Authoring tools: projects, routes, cases, presets, schemas
 
-Status: in review (main-session/MCP-03)
+Status: done (#84)
 Phase: 6   Team: Agent
 Depends on: MCP-01
 Size: M

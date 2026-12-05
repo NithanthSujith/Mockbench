@@ -205,7 +205,7 @@ Conventions:
 
 | Tool | Input | Notes |
 |---|---|---|
-| `publish_version` | `project`, `label?`, `notes?` | Never deploys. `publish_invalid` and `baked_too_large` details come back verbatim, so the agent fixes the named cases and retries |
+| `publish_version` | `project`, `label?`, `notes?` | Never deploys. Returns the version summary, without `snapshot`, so a large project's result keeps its id under the output cap. `publish_invalid` and `baked_too_large` details come back verbatim, so the agent fixes the named cases and retries |
 | `list_versions` | `project`, `limit?`, `cursor?` | |
 | `get_version` | `versionId`, `includeSnapshot?=false` | Summary by default. The snapshot is subject to the output cap |
 | `diff_versions` | `fromId`, `toId` | Recommended before deploying |

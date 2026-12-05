@@ -28,22 +28,11 @@ function section(heading: string): { ids: string[]; tools: string[] }[] {
 
 const exposed = section('5.1 Exposed')
 const notExposed = section('5.2 Not exposed').flatMap((r) => r.ids)
-const registered = new Set(tools.map((t) => t.name))
-const allRegistered = CATALOG.every((name) => registered.has(name))
-
-/** §5.1 endpoints none of whose tools is registered yet (MCP-02 … MCP-04). */
-const pending = new Set(
-  exposed.filter((r) => !r.tools.some((t) => registered.has(t))).flatMap((r) => r.ids),
-)
+const registered = tools.map((t) => t.name)
 
 describe('MCP coverage', () => {
   it('every registry endpoint is reached by a tool or in EXCLUDED with a reason', () => {
-    const report = coverage({
-      endpoints,
-      tools,
-      excluded: EXCLUDED,
-      pending: allRegistered ? new Set() : pending,
-    })
+    const report = coverage({ endpoints, tools, excluded: EXCLUDED })
     expect(report.unmapped).toEqual([])
     expect(report.unknown).toEqual([])
     expect(report.excludedButReached).toEqual([])
@@ -71,19 +60,14 @@ describe('MCP coverage', () => {
     }
   })
 
-  it('registered tool names are catalog names (all of them once MCP-04 merges)', () => {
-    for (const name of registered) expect(CATALOG).toContain(name)
-    if (allRegistered) expect([...registered].sort()).toEqual([...CATALOG].sort())
+  it('the registered tools are exactly the 36 of the catalog, in catalog order', () => {
+    expect(CATALOG).toHaveLength(36)
+    expect(registered).toEqual([...CATALOG])
   })
 
   it('fails when a registry endpoint is added without a mapping', () => {
     const fake = { id: 'widgets.create', tokenScope: 'draft' as const }
-    const report = coverage({
-      endpoints: [...endpoints, fake],
-      tools,
-      excluded: EXCLUDED,
-      pending,
-    })
+    const report = coverage({ endpoints: [...endpoints, fake], tools, excluded: EXCLUDED })
     expect(report.unmapped).toEqual(['widgets.create'])
   })
 

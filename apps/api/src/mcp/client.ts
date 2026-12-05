@@ -4,11 +4,13 @@
 //
 // Method, path and body come from the endpoint REGISTRY, never from hand-written paths, and each
 // 2xx response is validated with the registry's response schema, then returned unchanged.
-import { registry as defaultRegistry } from '@mockbench/api-contract'
+import { MAX_DELAY_MS, registry as defaultRegistry } from '@mockbench/api-contract'
 import type { EndpointDef, ErrorEnvelope, Registry } from '@mockbench/api-contract'
 
 /** Every loopback call gives up after this long (constant by design: MCP-01). */
 export const LOOPBACK_TIMEOUT_MS = 10_000
+/** call_mock waits longer: a case may itself delay its answer by up to MAX_DELAY_MS. */
+export const MOCK_TIMEOUT_MS = MAX_DELAY_MS + LOOPBACK_TIMEOUT_MS
 
 type Primitive = string | number | boolean
 export type QueryValue = Primitive | null | undefined | readonly Primitive[]
@@ -113,6 +115,26 @@ function retryAfter(res: Response): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null
 }
 
+/**
+ * The data-plane URL for `call_mock`. Whatever `path` holds, the result stays on `origin` and under
+ * `/mock/<slug>/`: the tool validates `path` first, and this check is the backstop (a URL parser
+ * resolves `..`, `%2e%2e` and `\` the same way the server would).
+ */
+export function mockUrl(
+  origin: string,
+  slug: string,
+  path: string,
+  query?: Record<string, QueryValue>,
+): string {
+  const prefix = `/mock/${encodeURIComponent(slug)}/`
+  const url = `${origin}${prefix}${path.replace(/^\/+/, '')}${buildQuery(query)}`
+  const parsed = new URL(url)
+  if (parsed.origin !== new URL(origin).origin || !parsed.pathname.startsWith(prefix)) {
+    throw new Error(`Refusing a mock URL outside ${prefix}`)
+  }
+  return url
+}
+
 export function createLoopbackClient(options: LoopbackOptions): LoopbackClient {
   const reg = options.registry ?? defaultRegistry
   const doFetch = options.fetch ?? globalThis.fetch
@@ -151,15 +173,24 @@ export function createLoopbackClient(options: LoopbackOptions): LoopbackClient {
     },
 
     async callMock(slug, method, path, opts = {}) {
-      const rest = path.replace(/^\/+/, '')
-      const url = `${options.origin}/mock/${encodeURIComponent(slug)}/${rest}${buildQuery(opts.query)}`
+      const url = mockUrl(options.origin, slug, path, opts.query)
       // The data plane is unauthenticated: the token is never sent there.
-      const res = await doFetch(url, {
-        method,
-        headers: { ...opts.headers, 'X-Request-Id': options.requestId },
-        body: opts.body,
-        signal: AbortSignal.timeout(LOOPBACK_TIMEOUT_MS),
-      })
+      let res: Response
+      try {
+        res = await doFetch(url, {
+          method,
+          headers: { ...opts.headers, 'X-Request-Id': options.requestId },
+          body: opts.body,
+          signal: AbortSignal.timeout(MOCK_TIMEOUT_MS),
+        })
+      } catch (err) {
+        if ((err as Error).name !== 'TimeoutError') throw err
+        throw new LoopbackError(504, {
+          error: 'mock_timeout',
+          message: `The mock did not answer within ${MOCK_TIMEOUT_MS / 1000} s.`,
+          details: [],
+        })
+      }
       const headers: Record<string, string> = {}
       res.headers.forEach((value, key) => {
         headers[key] = value
