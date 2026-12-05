@@ -4,7 +4,7 @@ import { useRef } from 'react'
 import { IconButton, useToast } from '../components/ui'
 import { AccountMenu } from '../features/auth/AccountMenu'
 import { ProjectSwitcher } from '../features/projects/ProjectSwitcher'
-import { LivePill } from '../features/versions/LivePill'
+import { ActiveVersionPill } from '../features/versions/ActiveVersionPill'
 import { PublishButton } from '../features/versions/PublishButton'
 import { WorkspaceSwitcher } from '../features/workspaces/WorkspaceSwitcher'
 import { copyText } from '../lib/copy'
@@ -53,7 +53,7 @@ export function Topbar() {
           /
         </span>
         <ProjectSwitcher />
-        <LivePill />
+        <ActiveVersionPill />
         {/* Below 860px the address moves to its own line, so this pushes Publish and the account right.
             Wider, the address itself takes the free space and truncates instead of wrapping (ADR 0022). */}
         <span aria-hidden className="hidden min-w-0 flex-1 max-narrow:block" />

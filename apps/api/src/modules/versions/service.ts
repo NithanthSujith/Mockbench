@@ -1,10 +1,11 @@
 // RUN-02: database logic for the version resource (API-CONTRACT 3.9). Publish is one transaction;
 // the read model never selects `baked`, and selects `snapshot` only for a single-version read.
 import type { Version, VersionSummary } from '@mockbench/api-contract'
-import { and, desc, eq, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { apiTokens, projects, requestLogs, users, versions } from '../../db/schema'
+import { cursorTs, decodeCursor, keysetAfter, pageOf } from '../../http/cursor'
 import { HttpError } from '../../http/errors'
 import {
   buildVersionPayload,
@@ -29,9 +30,6 @@ export function toActor(actor: string | null | Actor): {
   return { userId: actor.userId, tokenId: actor.tokenId ?? null }
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CURSOR_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
-
 const summaryView = {
   id: versions.id,
   projectId: versions.projectId,
@@ -47,8 +45,7 @@ const summaryView = {
   tokenId: apiTokens.id,
   tokenName: apiTokens.name,
   isActive: sql<boolean | null>`(${projects.activeVersionId} = ${versions.id})`,
-  // Full-precision (microsecond) creation time for keyset cursors; JS Dates would truncate to ms.
-  cursorTs: sql<string>`to_char(${versions.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+  cursorTs: cursorTs(versions.createdAt),
 }
 
 type SummaryRow = {
@@ -97,29 +94,6 @@ function selectSummaries(db: Db, where: SQL | undefined) {
     .where(where)
 }
 
-const invalidCursor = () => new HttpError(400, 'invalid_cursor', 'The cursor is not valid.')
-
-function decodeCursor(raw: string): { t: string; i: string } {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
-  } catch {
-    throw invalidCursor()
-  }
-  const c = parsed as { t?: unknown; i?: unknown } | null
-  if (
-    !c ||
-    typeof c !== 'object' ||
-    typeof c.t !== 'string' ||
-    typeof c.i !== 'string' ||
-    !CURSOR_TS.test(c.t) ||
-    !UUID.test(c.i)
-  ) {
-    throw invalidCursor()
-  }
-  return { t: c.t, i: c.i }
-}
-
 /** A project's versions, newest first, keyset-paginated on (created_at, id) descending. */
 export async function listVersions(
   db: Db,
@@ -128,21 +102,11 @@ export async function listVersions(
   cursor: string | undefined,
 ): Promise<{ items: VersionSummary[]; nextCursor: string | null }> {
   const after = cursor ? decodeCursor(cursor) : undefined
-  const keyset = after
-    ? or(
-        lt(versions.createdAt, sql`${after.t}::timestamptz`),
-        and(eq(versions.createdAt, sql`${after.t}::timestamptz`), lt(versions.id, after.i)),
-      )
-    : undefined
+  const keyset = keysetAfter(versions.createdAt, versions.id, after, 'desc')
   const rows = await selectSummaries(db, and(eq(versions.projectId, projectId), keyset))
     .orderBy(desc(versions.createdAt), desc(versions.id))
     .limit(limit + 1)
-  const page = rows.slice(0, limit)
-  const last = page[page.length - 1]
-  const nextCursor =
-    rows.length > limit && last
-      ? Buffer.from(JSON.stringify({ t: last.cursorTs, i: last.id }), 'utf8').toString('base64url')
-      : null
+  const { page, nextCursor } = pageOf(rows, limit)
   return { items: page.map(toSummary), nextCursor }
 }
 

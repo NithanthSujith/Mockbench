@@ -2,15 +2,11 @@
 // case counts and the active version computed in the same query (no N+1), plus opaque cursors.
 import type { Project } from '@mockbench/api-contract'
 import { DEFAULT_PROJECT_SETTINGS } from '@mockbench/api-contract'
-import { and, asc, eq, gt, or, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { deployments, projects, responseCases, routes, versions } from '../../db/schema'
-import { HttpError } from '../../http/errors'
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-/** Microsecond-precision UTC timestamp as produced by `cursorTs` below. */
-const CURSOR_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
+import { cursorTs, decodeCursor, keysetAfter, pageOf } from '../../http/cursor'
 
 /** What one project read selects. Counts and the active version are scalar subqueries / a join. */
 const view = {
@@ -34,8 +30,7 @@ const view = {
   caseCount: sql<number>`(select count(*)::int from ${responseCases}
     inner join ${routes} on ${routes.id} = ${responseCases.routeId}
     where ${routes.projectId} = ${projects.id})`,
-  // Full-precision (microsecond) creation time for keyset cursors; JS Dates would truncate to ms.
-  cursorTs: sql<string>`to_char(${projects.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+  cursorTs: cursorTs(projects.createdAt),
 }
 
 type Row = Awaited<ReturnType<typeof selectRows>>[number]
@@ -88,41 +83,6 @@ export async function findProjectBySlug(db: Db, slug: string): Promise<Project |
   return row ? toProject(row) : null
 }
 
-// ---------- cursors ----------
-
-interface Cursor {
-  t: string
-  i: string
-}
-
-export function encodeCursor(row: Pick<Row, 'cursorTs' | 'id'>): string {
-  const c: Cursor = { t: row.cursorTs, i: row.id }
-  return Buffer.from(JSON.stringify(c), 'utf8').toString('base64url')
-}
-
-/** Cursors are opaque to clients; anything we did not issue is `400 invalid_cursor`. */
-export function decodeCursor(raw: string): Cursor {
-  const bad = () => new HttpError(400, 'invalid_cursor', 'The cursor is not valid.')
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
-  } catch {
-    throw bad()
-  }
-  const c = parsed as Partial<Cursor> | null
-  if (
-    !c ||
-    typeof c !== 'object' ||
-    typeof c.t !== 'string' ||
-    typeof c.i !== 'string' ||
-    !CURSOR_TS.test(c.t) ||
-    !UUID.test(c.i)
-  ) {
-    throw bad()
-  }
-  return { t: c.t, i: c.i }
-}
-
 /** A workspace's projects, oldest first, keyset-paginated on (created_at, id). */
 export async function listProjects(
   db: Db,
@@ -131,17 +91,8 @@ export async function listProjects(
   cursor: string | undefined,
 ): Promise<{ items: Project[]; nextCursor: string | null }> {
   const after = cursor ? decodeCursor(cursor) : undefined
-  const keyset = after
-    ? or(
-        gt(projects.createdAt, sql`${after.t}::timestamptz`),
-        and(eq(projects.createdAt, sql`${after.t}::timestamptz`), gt(projects.id, after.i)),
-      )
-    : undefined
+  const keyset = keysetAfter(projects.createdAt, projects.id, after, 'asc')
   const rows = await selectRows(db, and(eq(projects.workspaceId, workspaceId), keyset), limit + 1)
-  const page = rows.slice(0, limit)
-  const last = page[page.length - 1]
-  return {
-    items: page.map(toProject),
-    nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
-  }
+  const { page, nextCursor } = pageOf(rows, limit)
+  return { items: page.map(toProject), nextCursor }
 }
