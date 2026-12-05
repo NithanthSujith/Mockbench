@@ -1,6 +1,6 @@
 // Types every module codes against: the per-request context, the typed handler, and the
 // compile-time guarantee that a module can only bind handlers of ITS OWN endpoint areas.
-import type { EndpointInput, EndpointResponse, registry } from '@mockbench/api-contract'
+import type { EndpointInput, EndpointResponse, TokenScope, registry } from '@mockbench/api-contract'
 import type { Request, Response } from 'express'
 import type { Logger } from 'pino'
 import type { Config } from '../config'
@@ -8,9 +8,16 @@ import type { Db } from '../db/client'
 import type { Pool } from 'pg'
 import type { Hooks } from './hooks'
 
+/**
+ * The authenticated caller. Exactly one of `sessionId` (a cookie session) and `tokenId` (an API
+ * token, ADR 0023) is set. `scopes` is set with `tokenId`; it is null for sessions, which have no
+ * scope limit. Most handlers only read `userId`.
+ */
 export interface AuthInfo {
   userId: string
-  sessionId: string
+  sessionId: string | null
+  tokenId?: string | null
+  scopes?: readonly TokenScope[] | null
 }
 
 declare global {
@@ -21,7 +28,7 @@ declare global {
       requestId: string
       /** pino child logger carrying `requestId`. */
       log: Logger
-      /** Set by the session middleware when a valid session cookie was presented. */
+      /** Set by the session middleware (cookie) or the bearer step (API token). */
       auth?: AuthInfo
       /** Parsed `Cookie` header (set by the cookie step). */
       cookies?: Record<string, string | undefined>

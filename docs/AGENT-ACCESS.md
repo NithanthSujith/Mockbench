@@ -69,7 +69,7 @@ MCP client ──HTTP + Authorization: Bearer mbk_…──▶ web (nginx, proxi
 | `draft` | Endpoints marked `'draft'`: create, edit and delete draft content, publish, import, flush the cache, create a workspace | On |
 | `deploy` | Endpoints marked `'deploy'`: `deploy.create` (deploy and rollback) | **Off** |
 
-Scopes are not cumulative by rank: `deploy` without `draft` is allowed, so a "release-only" token is possible. A request whose token lacks the endpoint's scope gets `403 insufficient_scope`, with details `{ required }`. The role check still runs as well, so an editor-scope token held by a viewer still gets `403 forbidden`.
+Scopes are not cumulative by rank: `deploy` without `draft` is allowed, so a "release-only" token is possible. A request whose token lacks the endpoint's scope gets `403 insufficient_scope`, with `details: [{ required }]` (the envelope's `details` is always an array). The role check still runs as well, so an editor-scope token held by a viewer still gets `403 forbidden`.
 
 ## 5. Exposure matrix: every endpoint
 
@@ -255,7 +255,7 @@ Hand-written in `apps/api/src/mcp/instructions.md`, at most about 350 words. Cov
 | Situation | What the agent sees |
 |---|---|
 | Control-plane 4xx/5xx | `isError: true`, the envelope verbatim, plus `httpStatus` |
-| Scope missing | `403 insufficient_scope`, details `{ required: 'deploy' }`. The tool text tells the agent to ask the user for a token with that scope |
+| Scope missing | `403 insufficient_scope`, `details: [{ required: 'deploy' }]`. The tool text tells the agent to ask the user for a token with that scope |
 | Token invalid or expired | HTTP 401 at the transport level with `WWW-Authenticate: Bearer`, so the client prompts for re-authentication |
 | Rate limited | `429 rate_limited` with `retryAfterSeconds` |
 | Tool input invalid (before any loopback) | MCP input validation error listing the Zod issues |

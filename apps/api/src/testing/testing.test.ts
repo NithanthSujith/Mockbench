@@ -26,7 +26,7 @@ import {
 } from './index'
 import type { TestApp } from './index'
 
-let seen: { userId: string; sessionId: string } | null | 'unset' = 'unset'
+let seen: { userId: string; sessionId: string | null } | null | 'unset' = 'unset'
 
 // A test-only module: one session endpoint that reports who the middleware saw, and two handlers that
 // authorise through the FND-11 loaders, exactly as a real module will.

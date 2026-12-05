@@ -90,6 +90,7 @@ Eleven tables (`deployments` added: DESIGN specified a deploy history but gave i
 | --- | --- | --- |
 | `users` | email (citext, unique), password\_hash, name, is\_active | Argon2id hash |
 | `sessions` | user\_id, token\_hash, expires\_at, last\_used\_at, user\_agent, ip | Opaque token; only an HMAC of it (keyed by `SESSION_SECRET`) is stored |
+| `api_tokens` ⁺ | user\_id, name, prefix, token\_hash (unique), scopes text[], expires\_at, last\_used\_at, revoked\_at | Personal API tokens for scripts and AI agents (ADR 0023). Only an HMAC of the secret is stored, like sessions. Revoked, never deleted by the app; `versions.created_by_token_id` and `deployments.deployed_by_token_id` point here (`ON DELETE SET NULL`) |
 | `workspaces` | name, slug (unique) |  |
 | `workspace_members` | workspace\_id, user\_id, role (owner / editor / viewer) | Composite unique on (workspace\_id, user\_id) |
 | `projects` | workspace\_id, name, slug (unique globally, immutable), description, settings jsonb, components jsonb, version\_seq, active\_version\_id | The global slug uniqueness is what makes `/mock/<slug>` unambiguous |
@@ -643,6 +644,7 @@ Build both for `linux/amd64` and `linux/arm64` — a large share of the develope
 | `SEED_DEMO` | `true` | Creates a demo project on an empty database |
 | `LOG_LEVEL` | `info` | pino level |
 | `MOCK_RATE_LIMIT` | unset | Requests per minute on the data plane; unset means unlimited |
+| `MOCKBENCH_HOSTNAME` ⁺ | unset | Stable name for this machine on the LAN (e.g. `legion-pc.local`), returned by `system.instance` for the "Connect an AI agent" panel (ADR 0023) |
 | `LOG_RETENTION_DAYS` | `7` | Request-log pruning |
 
 ### The demo seed matters more than it sounds
@@ -748,6 +750,7 @@ Your brief left these open and the design would not be complete without them. Ea
 | Risk | Why it bites | What to do about it |
 | --- | --- | --- |
 | **The data plane has no authentication** | Anyone who can reach port 8080 can read every mock response in every project. One careless port-forward and internal API shapes are public. Mock data is usually fake, but response *structure* is real intelligence about a system | Say this in the README in bold. Add an optional per-project access token in v1.1 for teams that want it. Never pretend the current design is safe to expose. State the threat model plainly: a trusted private network, not the internet |
+| **API tokens make agents as capable as their user** ⁺ | A leaked token can do whatever its user can within its scopes, from anywhere on the LAN, without the browser's CSRF protection | ADR 0023: scopes (`deploy` off by default), session-only endpoints for identity, membership, tokens and destructive deletes, expiry, revocation, `last_used_at`, attribution on versions and deployments, and the `mbk_` prefix for secret scanners. Tokens do not make the server safe to expose: the data plane still has no authentication |
 | **Real-world OpenAPI specs are a swamp** | `oneOf`, `discriminator`, circular refs and vendor extensions are common in specs people will actually import, and the importer would be the top source of bug reports | Deferring it past v1 is the mitigation for now. When it lands: the two-phase preview, never failing silently, and failing specs collected in `examples/` as regression tests |
 | **The schema builder overruns** | See M2 above | Ship the JSON tab first; the visual builder is additive |
 | **Baking memory** | A project with 200 routes and large arrays holds every baked payload in process memory, per replica | The 50,000-leaf cap, plus an LRU on the version cache rather than an unbounded `Map` |

@@ -14,6 +14,8 @@ import type { Db } from '../db/client'
 import { withTestDb } from '../db/testing'
 import type { TestDb } from '../db/testing'
 import { createLogger } from '../http/logger'
+import { createTokenService } from '../modules/auth/tokens'
+import type { TokenScope } from '@mockbench/api-contract'
 import type { ModuleMap } from '../modules'
 import { assertContract, pathFor } from './contract'
 import type { ResponseLike } from './contract'
@@ -76,11 +78,27 @@ export interface TestApp {
    * `X-Mockbench-Client` CSRF header, as the web client does.
    */
   as(session?: Pick<TestSession, 'cookie'>): TestClient
+  /**
+   * Issues a real API token (AUTH-05) for `userId` (a new user when omitted). Default scopes:
+   * read + draft, no expiry.
+   */
+  token(
+    userId?: string,
+    opts?: { scopes?: TokenScope[]; expiresInDays?: number | null; name?: string },
+  ): Promise<TestToken>
+  /** A supertest client that authenticates with `Authorization: Bearer <secret>` and nothing else. */
+  bearer(secret: string): TestClient
   /** Path for an endpoint id with params filled in (see testing/contract.ts). */
   pathFor: typeof pathFor
   /** Fails unless `res` is a response the contract allows for `endpointId`; returns the parsed body. */
   assertContract(endpointId: string, res: ResponseLike): unknown
   drop(): Promise<void>
+}
+
+export interface TestToken {
+  userId: string
+  tokenId: string
+  secret: string
 }
 
 export interface TestAppOptions {
@@ -116,6 +134,9 @@ export async function testApp(opts: TestAppOptions = {}): Promise<TestApp> {
       return test
     }
 
+    const bearerCall = (method: Method, secret: string) => (path: string) =>
+      agent[method](path).set('Authorization', `Bearer ${secret}`)
+
     return {
       app,
       config,
@@ -132,6 +153,22 @@ export async function testApp(opts: TestAppOptions = {}): Promise<TestApp> {
         put: call('put', session),
         patch: call('patch', session),
         delete: call('delete', session),
+      }),
+      token: async (userId, o = {}) => {
+        const uid = userId ?? (await factories(t.db).createUser()).id
+        const issued = await createTokenService({ db: t.db, config }).issue(uid, {
+          name: o.name ?? 'test token',
+          scopes: o.scopes ?? ['read', 'draft'],
+          expiresInDays: o.expiresInDays ?? null,
+        })
+        return { userId: uid, tokenId: issued.token.id, secret: issued.secret }
+      },
+      bearer: (secret) => ({
+        get: bearerCall('get', secret),
+        post: bearerCall('post', secret),
+        put: bearerCall('put', secret),
+        patch: bearerCall('patch', secret),
+        delete: bearerCall('delete', secret),
       }),
       pathFor,
       assertContract,

@@ -2,8 +2,8 @@
 // Paths are RELATIVE to the control-plane base `/api/v1` (so `/auth/login`, not `/api/v1/auth/login`).
 import type { z } from 'zod'
 import { normalizePath } from './paths'
-import { AUTH_LEVELS, HTTP_METHODS } from './primitives'
-import type { AuthLevel, HttpMethod } from './primitives'
+import { AUTH_LEVELS, HTTP_METHODS, TOKEN_SCOPE_LEVELS } from './primitives'
+import type { AuthLevel, HttpMethod, TokenScopeLevel } from './primitives'
 
 export interface EndpointDef {
   /** `<area>.<operation>`, e.g. `auth.login`, `projects.getBySlug`. The area prefix decides which module owns it. */
@@ -12,6 +12,8 @@ export interface EndpointDef {
   /** Express-style path relative to `/api/v1`, e.g. `/projects/:projectId`. */
   readonly path: string
   readonly auth: AuthLevel
+  /** What an API token needs to call this endpoint (ADR 0023). `none` = session only. */
+  readonly tokenScope: TokenScopeLevel
   readonly summary?: string
   readonly params?: z.ZodObject
   readonly query?: z.ZodObject
@@ -63,6 +65,14 @@ export function defineEndpoint<const E extends EndpointDef>(endpoint: E): E {
   }
   if (!AUTH_LEVELS.includes(endpoint.auth)) {
     throw new RegistryError(`${where}: unknown auth level "${String(endpoint.auth)}"`)
+  }
+  if (!TOKEN_SCOPE_LEVELS.includes(endpoint.tokenScope)) {
+    throw new RegistryError(
+      `${where}: tokenScope must be one of ${TOKEN_SCOPE_LEVELS.join(', ')} (got "${String(endpoint.tokenScope)}")`,
+    )
+  }
+  if (endpoint.tokenScope === 'deploy' && endpoint.method === 'GET') {
+    throw new RegistryError(`${where}: a GET endpoint cannot need the deploy scope`)
   }
   const { path } = endpoint
   if (!path.startsWith('/') || (path.length > 1 && path.endsWith('/')) || path.includes('//')) {

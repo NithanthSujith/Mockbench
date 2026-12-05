@@ -5,11 +5,13 @@ import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { sessions, users } from '../../db/schema'
 import { hashPassword } from './passwords'
+import { revokeAllTokens } from './tokens'
 
 export class ResetPasswordError extends Error {}
 
 /**
- * Sets the user's Argon2id hash and deletes every session they have, in one transaction.
+ * Sets the user's Argon2id hash, deletes every session they have and revokes every API token
+ * (ADR 0023), in one transaction.
  * The email match is case-insensitive (citext). `is_active` is left alone.
  */
 export async function resetPassword(
@@ -32,6 +34,7 @@ export async function resetPassword(
       .delete(sessions)
       .where(eq(sessions.userId, user.id))
       .returning({ id: sessions.id })
+    await revokeAllTokens(tx, user.id, new Date())
     return { userId: user.id, sessionsRevoked: revoked.length }
   })
 }

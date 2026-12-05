@@ -42,7 +42,7 @@ Tool names, inputs and annotations exactly as in AGENT-ACCESS §6.2–6.4. Input
 - [ ] `create_route` on a colliding path returns `409 route_conflict` with `details[0].routeId`.
 - [ ] `delete_case` on the default case returns `409 case_is_default`; `set_default_case` on another case and then `delete_case` succeeds.
 - [ ] `update_project { settings: { mode: "random" } }` changes the draft project and leaves the deployed snapshot unchanged (checked through REST).
-- [ ] With a `read`-only token, every tool in this unit except `infer_schema`, `preview_schema` and `preview_case` returns `403 insufficient_scope` `{ required: "draft" }`.
+- [ ] With a `read`-only token, every tool in this unit except `infer_schema`, `preview_schema` and `preview_case` returns `403 insufficient_scope` with `details: [{ required: "draft" }]`.
 - [ ] `preview_case` applies an enabled preset and ignores a disabled one.
 - [ ] The annotations snapshot matches AGENT-ACCESS §6 (test reads tool metadata).
 

@@ -4,8 +4,12 @@
 // until that module fills it in.
 //
 // Middleware order (each step is named so tests can prove the data plane never runs them):
-//   request-id -> csrf -> cookies -> session -> rate-limit -> [per endpoint: require-session?
-//   -> json-body -> validate -> handler] -> 404 -> error handler
+//   request-id -> bearer -> csrf -> cookies -> session -> rate-limit -> [per endpoint:
+//   require-session? -> token-scope -> json-body -> validate -> handler] -> 404 -> error handler
+//
+// API tokens (AUTH-05, ADR 0023): a request carrying `Authorization` is authenticated by it alone.
+// The bearer step resolves it (or answers 401), CSRF does not apply, cookies are ignored, the rate
+// limit is keyed by token, and token-scope refuses an endpoint whose `tokenScope` the token lacks.
 import { randomUUID } from 'node:crypto'
 import { toValidationIssues } from '@mockbench/api-contract'
 import type { EndpointDef, ValidationIssue } from '@mockbench/api-contract'
@@ -19,9 +23,10 @@ import type { SessionAuth } from '../modules/auth/session-middleware'
 import { DEFAULT_BODY_LIMIT, IMPORT_BODY_LIMIT, readJsonBody } from './body'
 import { HttpError, errorBody, isHttpError } from './errors'
 import type { Hooks } from './hooks'
+import { scopeAllows } from '../access/permissions'
 import type { Logger } from './logger'
 import { createLimiter } from './rate-limit'
-import type { ApiContext, Handler } from './types'
+import type { ApiContext, AuthInfo, Handler } from './types'
 
 export const API_PREFIX = '/api/v1'
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -35,6 +40,8 @@ export interface ControlPlaneDeps {
   logger: Logger
   hooks: Hooks
   sessionAuth: SessionAuth
+  /** Resolves an API token secret to its caller (AUTH-05); null when it is not a live token. */
+  tokenAuth: { resolve(secret: string): Promise<AuthInfo | null> }
   /** endpoint id -> handler. Missing id = 501. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handlers: ReadonlyMap<string, Handler<any>>
@@ -95,7 +102,29 @@ export function createControlPlane(deps: ControlPlaneDeps): Router {
   )
 
   router.use(
+    traced('bearer', async (req, _res, next) => {
+      const header = req.get('authorization')
+      if (header === undefined) return next()
+      const m = /^Bearer[ ]+(\S+)[ ]*$/i.exec(header)
+      const auth = m ? await deps.tokenAuth.resolve(m[1]!) : null
+      if (!auth) {
+        throw new HttpError(
+          401,
+          'unauthenticated',
+          'The API token is missing, invalid, expired or revoked.',
+          [],
+          { 'WWW-Authenticate': 'Bearer' },
+        )
+      }
+      req.auth = auth
+      next()
+    }),
+  )
+
+  router.use(
     traced('csrf', (req, _res, next) => {
+      // CSRF concerns credentials a browser attaches by itself; an Authorization header is not one.
+      if (req.auth?.tokenId) return next()
       if (!SAFE_METHODS.has(req.method) && !req.get('x-mockbench-client')?.trim()) {
         throw new HttpError(
           403,
@@ -109,7 +138,8 @@ export function createControlPlane(deps: ControlPlaneDeps): Router {
 
   router.use(
     traced('cookies', (req, _res, next) => {
-      req.cookies = parseCookie(req.headers.cookie ?? '')
+      // A token request is authenticated by the token alone: its cookies are never read.
+      req.cookies = req.auth?.tokenId ? {} : parseCookie(req.headers.cookie ?? '')
       next()
     }),
   )
@@ -118,7 +148,11 @@ export function createControlPlane(deps: ControlPlaneDeps): Router {
 
   router.use(
     traced('rate-limit', (req, _res, next) => {
-      const key = req.auth ? `session:${req.auth.sessionId}` : `ip:${req.ip ?? 'unknown'}`
+      const key = req.auth?.tokenId
+        ? `token:${req.auth.tokenId}`
+        : req.auth
+          ? `session:${req.auth.sessionId}`
+          : `ip:${req.ip ?? 'unknown'}`
       const r = controlLimiter.consume(key)
       if (!r.allowed) {
         throw new HttpError(
@@ -147,8 +181,28 @@ export function createControlPlane(deps: ControlPlaneDeps): Router {
     if (handler && endpoint.auth !== 'public') {
       chain.push(traced('require-session', sessionAuth.requireSession))
     }
+    chain.push(traced('token-scope', tokenScopeCheck(endpoint)))
     chain.push(bind(endpoint, handler))
     router[method](paths, ...chain)
+  }
+
+  /** Refuses a token that lacks the endpoint's scope; sessions are never limited by scopes. */
+  function tokenScopeCheck(endpoint: EndpointDef): RequestHandler {
+    return (req, _res, next) => {
+      const auth = req.auth
+      if (auth?.tokenId && !scopeAllows(auth.scopes ?? [], endpoint.tokenScope)) {
+        const required = endpoint.tokenScope === 'none' ? 'session' : endpoint.tokenScope
+        throw new HttpError(
+          403,
+          'insufficient_scope',
+          required === 'session'
+            ? 'API tokens cannot do this. Sign in to the web UI instead.'
+            : `This API token needs the "${required}" scope for this.`,
+          [{ required }],
+        )
+      }
+      next()
+    }
   }
 
   function bind(endpoint: EndpointDef, handler: Handler<never> | undefined): RequestHandler {

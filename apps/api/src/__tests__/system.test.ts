@@ -52,6 +52,7 @@ describe('health, readiness, instance and openapi', () => {
       version: expect.stringMatching(/^\d+\.\d+\.\d+/),
       allowSignup: true,
       setupRequired: true,
+      hostname: null,
     })
     await t.session() // creates a user
     expect((await request(t.app).get('/api/v1/instance')).body.setupRequired).toBe(false)
@@ -132,8 +133,15 @@ describe('data plane isolation (ADR 0011)', () => {
     const t = await makeApp({ trace: (s) => steps.push(s) })
     try {
       await request(t.app).get('/api/v1/healthz')
-      expect(steps.slice(0, 5)).toEqual(['request-id', 'csrf', 'cookies', 'session', 'rate-limit'])
-      expect(steps).toContain('json-body')
+      expect(steps.slice(0, 6)).toEqual([
+        'request-id',
+        'bearer',
+        'csrf',
+        'cookies',
+        'session',
+        'rate-limit',
+      ])
+      expect(steps.slice(6)).toEqual(['token-scope', 'json-body'])
     } finally {
       await t.drop()
     }

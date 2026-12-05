@@ -73,6 +73,39 @@ export const sessions = pgTable(
   ],
 )
 
+/**
+ * Personal API tokens (AUTH-05, ADR 0023). Only an HMAC of the secret is stored, like sessions.
+ * Rows are revoked (revoked_at set), never deleted by the app, so attribution survives.
+ */
+export const apiTokens = pgTable(
+  'api_tokens',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    prefix: text('prefix').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    scopes: text('scopes').array().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('api_tokens_token_hash_unique').on(t.tokenHash),
+    index('api_tokens_user_active_idx')
+      .on(t.userId)
+      .where(sql`${t.revokedAt} is null`),
+    check('api_tokens_name_length', sql`char_length(${t.name}) between 1 and 60`),
+    check(
+      'api_tokens_scopes_valid',
+      sql`${t.scopes} <@ array['read','draft','deploy']::text[] and 'read' = any(${t.scopes})`,
+    ),
+  ],
+)
+
 export const workspaces = pgTable(
   'workspaces',
   {
@@ -223,7 +256,7 @@ export const dataPresets = pgTable(
   (t) => [index('data_presets_project_idx').on(t.projectId)],
 )
 
-/** Immutable: a trigger rejects UPDATE (except the FK clean-up of created_by). No updated_at. */
+/** Immutable: a trigger rejects UPDATE (except the FK clean-up of created_by / created_by_token_id). No updated_at. */
 export const versions = pgTable(
   'versions',
   {
@@ -242,6 +275,10 @@ export const versions = pgTable(
     snapshotBytes: integer('snapshot_bytes').notNull(),
     bakedBytes: integer('baked_bytes').notNull().default(0),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The API token that published it (ADR 0023); null through a session. */
+    createdByTokenId: uuid('created_by_token_id').references(() => apiTokens.id, {
+      onDelete: 'set null',
+    }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -261,6 +298,10 @@ export const deployments = pgTable(
     versionId: uuid('version_id').references(() => versions.id, { onDelete: 'set null' }),
     versionLabel: text('version_label').notNull(),
     deployedBy: uuid('deployed_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The API token that deployed (ADR 0023); null through a session. */
+    deployedByTokenId: uuid('deployed_by_token_id').references(() => apiTokens.id, {
+      onDelete: 'set null',
+    }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -303,6 +344,7 @@ export const requestLogs = pgTable(
 export const allTables = {
   users,
   sessions,
+  apiTokens,
   workspaces,
   workspaceMembers,
   projects,

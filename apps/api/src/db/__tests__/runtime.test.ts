@@ -16,7 +16,7 @@ const apiRoot = here('../../..')
 const registerTs = pathToFileURL(here('./fixtures/register-ts.mjs')).href
 // Node runs our TypeScript directly (built-in type stripping + the resolver hook): no TS runner dependency.
 const nodeTsArgs = ['--no-warnings', '--experimental-strip-types', '--import', registerTs]
-const EXPECTED_MIGRATIONS = 3
+const EXPECTED_MIGRATIONS = 4
 
 /** A migrations folder holding one migration that sleeps, to keep the lock held mid-migration. */
 function slowMigrationsFolder(seconds: number): string {

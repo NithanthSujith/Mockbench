@@ -8,7 +8,7 @@ import {
   mockNodeZod,
   mockSchemaZod,
 } from '@mockbench/schema-core'
-import { HTTP_METHODS, Id, Slug, Timestamp, WorkspaceSlug } from './primitives'
+import { HTTP_METHODS, Id, Slug, TOKEN_SCOPES, Timestamp, WorkspaceSlug } from './primitives'
 import { ComponentName, DelayMs, MAX_COMPONENTS, Role } from './rules'
 
 // schema-core's MockNode and preset-rule schemas are recursive (z.lazy / z.json), which the OpenAPI
@@ -50,6 +50,30 @@ export type Method = z.infer<typeof Method>
 
 export const UserRef = z.strictObject({ id: Id, name: z.string() })
 export type UserRef = z.infer<typeof UserRef>
+
+// ---------- API tokens (ADR 0023) ----------
+
+export const TokenScopeEnum = z.enum(TOKEN_SCOPES)
+
+/** The API token that performed an action (publish, deploy); null when done through a session. */
+export const TokenRef = z.strictObject({ id: Id, name: z.string() })
+export type TokenRef = z.infer<typeof TokenRef>
+
+/** A personal API token as listed. The secret is returned once, by tokens.create, never again. */
+export const ApiToken = z
+  .strictObject({
+    id: Id,
+    name: z.string(),
+    /** The first 12 characters of the secret (`mbk_` + 8), for recognising it. */
+    prefix: z.string(),
+    scopes: z.array(TokenScopeEnum),
+    expiresAt: Timestamp.nullable(),
+    lastUsedAt: Timestamp.nullable(),
+    revokedAt: Timestamp.nullable(),
+    createdAt: Timestamp,
+  })
+  .meta({ id: 'ApiToken' })
+export type ApiToken = z.infer<typeof ApiToken>
 
 export const User = z
   .strictObject({ id: Id, email: z.string(), name: z.string(), createdAt: Timestamp })
@@ -226,6 +250,7 @@ export const VersionSummary = z
     label: z.string(),
     notes: z.string().nullable(),
     createdBy: UserRef.nullable(),
+    viaToken: TokenRef.nullable(),
     createdAt: Timestamp,
     routeCount: z.number().int().min(0),
     caseCount: z.number().int().min(0),
@@ -284,6 +309,7 @@ export const Deployment = z
     versionLabel: z.string(),
     deployedAt: Timestamp,
     deployedBy: UserRef.nullable(),
+    viaToken: TokenRef.nullable(),
   })
   .meta({ id: 'Deployment' })
 export type Deployment = z.infer<typeof Deployment>

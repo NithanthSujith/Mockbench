@@ -71,7 +71,7 @@ The full exposure matrix and tool catalog live in `docs/AGENT-ACCESS.md`. This A
 ## Consequences
 - **Contract amendment, made by the main session (AUTH-05):**
   - `tokens.list`, `tokens.create`, `tokens.revoke`. The endpoint count rises from 53 to 56.
-  - New error `403 insufficient_scope`, with details `{ required: 'read' | 'draft' | 'deploy' | 'session' }`.
+  - New error `403 insufficient_scope`, with `details: [{ required: 'read' | 'draft' | 'deploy' | 'session' }]`.
   - `Authorization` added to §1.6, and the CSRF rule amended.
   - `viaToken` on `VersionSummary` and `Deployment`.
   - `hostname` on `system.instance`.
