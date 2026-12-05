@@ -86,18 +86,18 @@ Legend: **Tool** is the MCP tool that reaches the endpoint. ⚠ means the tool c
 | `workspaces.create` | draft | `create_workspace` ⚠ |
 | `members.list` | read | `list_members` |
 | `projects.list` | read | `list_projects` |
-| `projects.get` | read | `get_project_overview` |
-| `projects.getBySlug` | read | `get_project_overview` |
+| `projects.get` | read | `get_project_overview`, `preview_schema`, `preview_case` |
+| `projects.getBySlug` | read | `get_project_overview`, `preview_schema` |
 | `projects.create` | draft | `create_project` |
 | `projects.update` | draft | `update_project` |
 | `projects.export` | read | `export_project` |
 | `projects.import` | draft | `import_project` |
-| `presets.list` | read | `list_presets`, `preview_case` |
+| `presets.list` | read | `list_presets`, `preview_schema`, `preview_case` |
 | `presets.create` | draft | `create_preset` |
 | `presets.update` | draft | `update_preset` |
 | `presets.delete` | draft | `delete_preset` ⚠ |
 | `routes.list` | read | `get_project_overview` |
-| `routes.get` | read | `get_route` |
+| `routes.get` | read | `get_route`, `preview_case` (the case's project) |
 | `routes.create` | draft | `create_route` |
 | `routes.update` | draft | `update_route` |
 | `routes.duplicate` | draft | `duplicate_route` |
@@ -196,7 +196,7 @@ Conventions:
 |---|---|---|
 | `infer_schema` | `sample` | `schema.infer`; read only |
 | `preview_schema` | `project?`, `schema` | Previews an unsaved schema. With `project`, applies its settings, components and enabled presets |
-| `preview_case` | `caseId` | **Composite:** loads the case, its project's settings, components and presets, then calls `schema.preview`. Returns `{ statusCode, headers, body }`, exactly what the case **would** return once published and deployed |
+| `preview_case` | `caseId` | **Composite:** loads the case, its route (for the project id), the project's settings, components and presets, then calls `schema.preview`. Returns `{ statusCode, headers, body }`, exactly what the case **would** return once published and deployed |
 | `create_preset` | `project`, `name`, `rules`, `isEnabled?`, `priority?` | |
 | `update_preset` | `presetId`, … | |
 | `delete_preset` ⚠ | `presetId` | |
