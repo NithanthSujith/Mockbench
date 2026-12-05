@@ -10,7 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { responseCases } from '../../db/schema'
-import { testApp } from '../../testing'
+import { DEFAULT_PROJECT_SETTINGS, testApp } from '../../testing'
 import type { TestApp } from '../../testing'
 import { tools } from '../tools'
 import { authoringTools } from '../tools/authoring'
@@ -272,7 +272,7 @@ describe('update_project', () => {
     expect(after.settings.mode).toBe('random')
     expect(after.activeVersion.id).toBe(version.body.id)
     const live = (await rest.get(t.pathFor('versions.get', { versionId: version.body.id }))).body
-    expect(live.snapshot.project.settings.mode).toBe(project.settings.mode)
+    expect(live.snapshot.project.settings.mode).toBe(DEFAULT_PROJECT_SETTINGS.mode)
     expect(live.snapshot.project.settings.mode).not.toBe('random')
   })
 
