@@ -4,8 +4,10 @@ import type { Deployment } from '@mockbench/api-contract'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { deployments, projects, users, versions } from '../../db/schema'
+import { apiTokens, deployments, projects, users, versions } from '../../db/schema'
 import { cursorTs, decodeCursor, keysetAfter, pageOf } from '../../http/cursor'
+import { toActor } from './service'
+import type { Actor } from './service'
 import { HttpError } from '../../http/errors'
 
 const view = {
@@ -16,6 +18,8 @@ const view = {
   createdAt: deployments.createdAt,
   userId: users.id,
   userName: users.name,
+  tokenId: apiTokens.id,
+  tokenName: apiTokens.name,
   cursorTs: cursorTs(deployments.createdAt),
 }
 
@@ -27,6 +31,8 @@ type Row = {
   createdAt: Date | string
   userId: string | null
   userName: string | null
+  tokenId: string | null
+  tokenName: string | null
 }
 
 function toDeployment(row: Row): Deployment {
@@ -37,6 +43,7 @@ function toDeployment(row: Row): Deployment {
     versionLabel: row.versionLabel,
     deployedAt: new Date(row.createdAt).toISOString(),
     deployedBy: row.userId ? { id: row.userId, name: row.userName ?? '' } : null,
+    viaToken: row.tokenId ? { id: row.tokenId, name: row.tokenName ?? '' } : null,
   }
 }
 
@@ -45,6 +52,7 @@ function select(db: Pick<Db, 'select'>, where: SQL | undefined) {
     .select(view)
     .from(deployments)
     .leftJoin(users, eq(users.id, deployments.deployedBy))
+    .leftJoin(apiTokens, eq(apiTokens.id, deployments.deployedByTokenId))
     .where(where)
 }
 
@@ -76,9 +84,11 @@ const versionNotFound = () =>
 export async function deployVersion(
   db: Db,
   projectId: string,
-  userId: string | null,
+  /** The deploying user, or the user plus the API token they used (ADR 0023). */
+  actor: string | null | Actor,
   versionId: string,
 ): Promise<{ deployment: Deployment; changed: boolean }> {
+  const { userId, tokenId } = toActor(actor)
   const result = await db.transaction(async (tx) => {
     // Serialises concurrent deploys (and the active-version check) for this project.
     const [project] = await tx
@@ -107,6 +117,7 @@ export async function deployVersion(
         versionId: version.id,
         versionLabel: version.label,
         deployedBy: userId,
+        deployedByTokenId: tokenId,
         // now() is the transaction start; the lock may have made this one wait, so stamp the
         // moment the history entry is written to keep history order equal to commit order.
         createdAt: sql`clock_timestamp()`,

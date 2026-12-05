@@ -6,6 +6,7 @@ import type { AuthLevel } from './primitives'
 import type { EndpointDef, Registry } from './registry'
 
 export const SESSION_SECURITY_SCHEME = 'mockbench_session'
+export const TOKEN_SECURITY_SCHEME = 'mockbench_token'
 
 export interface OpenApiOptions {
   title?: string
@@ -35,6 +36,8 @@ function implicitErrors(e: EndpointDef): Map<number, Set<string>> {
     add(404, 'not_found')
   }
   if (e.method !== 'GET') add(403, 'csrf_rejected')
+  // A bearer token without the endpoint's scope (ADR 0023); session-only endpoints refuse every token.
+  add(403, 'insufficient_scope')
   if (e.body) {
     add(400, 'invalid_json')
     add(413, 'payload_too_large')
@@ -56,6 +59,12 @@ export function generateOpenApi(registry: Registry, options: OpenApiOptions = {}
     name: 'mockbench_session',
     description:
       'Opaque session cookie set by auth.login / auth.register. Non-safe requests must also send X-Mockbench-Client.',
+  })
+  oa.registerComponent('securitySchemes', TOKEN_SECURITY_SCHEME, {
+    type: 'http',
+    scheme: 'bearer',
+    description:
+      'Personal API token (`mbk_…`) from tokens.create. Limited by its scopes; see x-mockbench-token-scope on each operation. No X-Mockbench-Client header needed.',
   })
 
   for (const e of registry.endpoints) {
@@ -86,8 +95,15 @@ export function generateOpenApi(registry: Registry, options: OpenApiOptions = {}
       operationId: e.id,
       summary: e.summary ?? e.id,
       tags: [...e.tags],
-      security: e.auth === 'public' ? [] : [{ [SESSION_SECURITY_SCHEME]: [] }],
+      security:
+        e.auth === 'public'
+          ? []
+          : [
+              { [SESSION_SECURITY_SCHEME]: [] },
+              ...(e.tokenScope === 'none' ? [] : [{ [TOKEN_SECURITY_SCHEME]: [] }]),
+            ],
       'x-mockbench-auth': e.auth,
+      'x-mockbench-token-scope': e.tokenScope,
       request: {
         ...(e.params ? { params: e.params } : {}),
         ...(e.query ? { query: e.query } : {}),

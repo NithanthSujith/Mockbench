@@ -25,6 +25,8 @@ export const handlers: ModuleHandlers<'system'> = {
         allowSignup: ctx.config.allowSignup,
         // Zero users: registration is open regardless of ALLOW_SIGNUP (first-run setup).
         setupRequired: (row?.n ?? 0) === 0,
+        // MOCKBENCH_HOSTNAME (ADR 0023): the stable name for the "Connect an AI agent" panel.
+        hostname: ctx.config.hostname,
       },
     }
   },

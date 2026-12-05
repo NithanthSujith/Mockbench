@@ -2,6 +2,7 @@
 // Every example here is parsed against its own schema by the contract tests.
 import type { PresetRule } from '@mockbench/schema-core'
 import type {
+  ApiToken,
   AuthState,
   Deployment,
   Member,
@@ -40,6 +41,7 @@ export const EX = {
   version2: exampleId(10),
   deployment: exampleId(11),
   log: exampleId(12),
+  token: exampleId(13),
 } as const
 
 export const exampleUser: User = {
@@ -148,6 +150,7 @@ export const exampleVersionSummary: VersionSummary = {
   label: 'v1',
   notes: null,
   createdBy: { id: EX.user, name: 'Dev Patel' },
+  viaToken: null,
   createdAt: EX_TS,
   routeCount: 1,
   caseCount: 2,
@@ -195,6 +198,18 @@ export const exampleDeployment: Deployment = {
   versionLabel: 'v1',
   deployedAt: EX_TS_LATER,
   deployedBy: { id: EX.user, name: 'Dev Patel' },
+  viaToken: { id: EX.token, name: 'Claude Code' },
+}
+
+export const exampleApiToken: ApiToken = {
+  id: EX.token,
+  name: 'Claude Code',
+  prefix: 'mbk_3xT9qLwA',
+  scopes: ['read', 'draft'],
+  expiresAt: '2027-02-24T08:30:00.000Z',
+  lastUsedAt: EX_TS_LATER,
+  revokedAt: null,
+  createdAt: EX_TS,
 }
 
 export const exampleLogEntry: RequestLogEntry = {

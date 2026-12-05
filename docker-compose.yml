@@ -45,6 +45,7 @@ services:
       LOG_RETENTION_ROWS: ${LOG_RETENTION_ROWS:-1000}
       # Empty means "unlimited" (the api treats an empty value as unset).
       MOCK_RATE_LIMIT: ${MOCK_RATE_LIMIT:-}
+      MOCKBENCH_HOSTNAME: ${MOCKBENCH_HOSTNAME:-}
       MOCK_CACHE_MAX_MB: ${MOCK_CACHE_MAX_MB:-256}
     depends_on:
       db:

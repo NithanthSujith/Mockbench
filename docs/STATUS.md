@@ -35,6 +35,13 @@ Last updated: 2026-11-23 (after #66; `v0.1.0-beta.1` is released and green, and 
 
 ## Do these next, in order
 
+0. **Phase 6, AI agent access (ADR 0023, accepted 2026-12-04).** Plan: `docs/AGENT-ACCESS.md`, PLAN.md §10.
+   - Done: the docs (#79) and **AUTH-05** (#80): API tokens, bearer auth, `tokenScope` on every endpoint, `viaToken`, `MOCKBENCH_HOSTNAME`. The contract has 56 endpoints.
+   - **Next, in parallel:**
+     - **MCP-01**, the MCP router at `/api/v1/mcp`. Its open question is settled by recommendation, owner to confirm: add the caller's token info (name, scopes, expiry) to `auth.me` as a small contract change inside MCP-01, rather than a response header.
+     - **AUTH-06**, the tokens screen and "Connect an AI agent" panel.
+   - Then MCP-02, MCP-03 and MCP-04 in parallel, then MCP-05.
+   - No MCP tool exists yet. Agents can already use the REST API with a token.
 1. (Done 2026-11-20) **REL-02 is green.** `v0.1.0-rc.1` failed because the pushed image tag lost its `v` (`0.1.0-rc.1`), so every `inspect` check asked for a tag that did not exist; fixed in #63, which also made `inspect`/`smoke` log in to GHCR (worth keeping, but it fixed nothing — see the REL-02 spec's correction, the packages are public) and `v0.1.0-rc.2` (run 44798370535) passed all four jobs - publish, inspect, smoke and release. The prerelease carries `docker-compose.pull.yml` and the env sample, and the smoke job pulled the published images into an empty directory and passed the golden loop. REL-02's criteria are ticked and its status is `done`. One leftover, not blocking: GHCR holds a stray `0.1.0-rc.1` from the failed run, worth deleting in Package settings. The packages are **public** (they inherit the repository's visibility), so `docker compose pull` needs no login — verified by an anonymous manifest fetch and by running the README's Option A end to end on 2026-11-21.
 2. REL-03: the owner checks that the issue forms render under *New issue*, then ticks the last criterion. **This is the only open unit.**
 3. (Done 2026-11-20, #61) RUN-14, the total baked-size cap: 64 MiB, `422 baked_too_large`, ADR 0017 and ADR 0021. It added an error to `versions.publish` (still 53 endpoints).

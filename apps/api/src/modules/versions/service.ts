@@ -4,7 +4,7 @@ import type { Version, VersionSummary } from '@mockbench/api-contract'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { Db } from '../../db/client'
-import { projects, requestLogs, users, versions } from '../../db/schema'
+import { apiTokens, projects, requestLogs, users, versions } from '../../db/schema'
 import { cursorTs, decodeCursor, keysetAfter, pageOf } from '../../http/cursor'
 import { HttpError } from '../../http/errors'
 import {
@@ -15,6 +15,20 @@ import {
   BakedTooLargeError,
 } from './snapshot'
 import type { BuildVersionOptions } from './snapshot'
+
+/** Who did something: a user, and the API token when it came through one (ADR 0023). */
+export interface Actor {
+  userId: string | null
+  tokenId?: string | null
+}
+
+export function toActor(actor: string | null | Actor): {
+  userId: string | null
+  tokenId: string | null
+} {
+  if (actor === null || typeof actor === 'string') return { userId: actor, tokenId: null }
+  return { userId: actor.userId, tokenId: actor.tokenId ?? null }
+}
 
 const summaryView = {
   id: versions.id,
@@ -28,6 +42,8 @@ const summaryView = {
   bakedBytes: versions.bakedBytes,
   creatorId: users.id,
   creatorName: users.name,
+  tokenId: apiTokens.id,
+  tokenName: apiTokens.name,
   isActive: sql<boolean | null>`(${projects.activeVersionId} = ${versions.id})`,
   cursorTs: cursorTs(versions.createdAt),
 }
@@ -44,6 +60,8 @@ type SummaryRow = {
   bakedBytes: number
   creatorId: string | null
   creatorName: string | null
+  tokenId: string | null
+  tokenName: string | null
   isActive: boolean | null
 }
 
@@ -57,6 +75,7 @@ function toSummary(row: SummaryRow): VersionSummary {
     label: row.label,
     notes: row.notes,
     createdBy: row.creatorId ? { id: row.creatorId, name: row.creatorName ?? '' } : null,
+    viaToken: row.tokenId ? { id: row.tokenId, name: row.tokenName ?? '' } : null,
     createdAt: iso(row.createdAt),
     routeCount: row.routeCount,
     caseCount: row.caseCount,
@@ -71,6 +90,7 @@ function selectSummaries(db: Db, where: SQL | undefined) {
     .from(versions)
     .innerJoin(projects, eq(projects.id, versions.projectId))
     .leftJoin(users, eq(users.id, versions.createdBy))
+    .leftJoin(apiTokens, eq(apiTokens.id, versions.createdByTokenId))
     .where(where)
 }
 
@@ -121,11 +141,13 @@ const MAX_ATTEMPTS = 8
 export async function publishVersion(
   db: Db,
   projectId: string,
-  userId: string | null,
+  /** The publishing user, or the user plus the API token they used (ADR 0023). */
+  actor: string | null | Actor,
   input: { label?: string; notes?: string },
   /** Test-only: `maxBakedBytes` overrides the 64 MiB cap. */
   opts: BuildVersionOptions = {},
 ): Promise<Version> {
+  const { userId, tokenId } = toActor(actor)
   for (let attempt = 1; ; attempt++) {
     try {
       const id = await db.transaction(
@@ -152,6 +174,7 @@ export async function publishVersion(
               snapshotBytes: payload.snapshotBytes,
               bakedBytes: payload.bakedBytes,
               createdBy: userId,
+              createdByTokenId: tokenId,
             })
             .returning({ id: versions.id })
           await tx.update(projects).set({ versionSeq: seq }).where(eq(projects.id, projectId))

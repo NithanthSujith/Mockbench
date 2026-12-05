@@ -35,8 +35,8 @@ const issues = (schema: z.ZodType, value: unknown) => {
 }
 
 describe('registry coverage', () => {
-  it('defines all 53 control-plane endpoints', () => {
-    expect(all).toHaveLength(53)
+  it('defines all 56 control-plane endpoints', () => {
+    expect(all).toHaveLength(56)
   })
 
   it('maps every endpoint under its area (the id prefix) in `endpoints`', () => {
@@ -53,6 +53,44 @@ describe('registry coverage', () => {
   it('has unique ids and every endpoint carries a tag equal to its area', () => {
     expect(new Set(all.map((e) => e.id)).size).toBe(all.length)
     for (const e of all) expect(e.tags).toContain(e.id.split('.')[0])
+  })
+})
+
+describe('token scopes (ADR 0023, docs/AGENT-ACCESS.md section 5)', () => {
+  const scopeOf = (id: string) => all.find((e) => e.id === id)!.tokenScope
+  const SESSION_ONLY = [
+    'auth.changePassword',
+    'auth.login',
+    'auth.logout',
+    'auth.register',
+    'members.add',
+    'members.remove',
+    'members.update',
+    'projects.delete',
+    'tokens.create',
+    'tokens.list',
+    'tokens.revoke',
+    'versions.delete',
+    'workspaces.delete',
+    'workspaces.update',
+  ]
+
+  it('keeps exactly the session-only list out of every token', () => {
+    const none = all.filter((e) => e.tokenScope === 'none').map((e) => e.id)
+    expect(none.sort()).toEqual(SESSION_ONLY)
+  })
+
+  it('gives the deploy scope to deploy.create alone', () => {
+    expect(all.filter((e) => e.tokenScope === 'deploy').map((e) => e.id)).toEqual(['deploy.create'])
+  })
+
+  it('makes every other GET and the stateless schema helpers read, and every other write draft', () => {
+    for (const e of all) {
+      if (SESSION_ONLY.includes(e.id) || e.id === 'deploy.create') continue
+      const expected = e.method === 'GET' || e.id.startsWith('schema.') ? 'read' : 'draft'
+      expect({ id: e.id, scope: e.tokenScope }).toEqual({ id: e.id, scope: expected })
+    }
+    expect(scopeOf('workspaces.create')).toBe('draft')
   })
 })
 
@@ -107,9 +145,9 @@ describe('docs/API-CONTRACT.md drift check', () => {
     aliases: e.aliases ?? [],
   }))
 
-  it('the doc parses cleanly: 53 endpoint rows and no malformed rows', () => {
+  it('the doc parses cleanly: 56 endpoint rows and no malformed rows', () => {
     expect(doc.problems).toEqual([])
-    expect(doc.endpoints).toHaveLength(53)
+    expect(doc.endpoints).toHaveLength(56)
   })
 
   it('every id, method, path and auth level and every error code agree in both directions', () => {
@@ -307,6 +345,7 @@ describe('registry uses the canonical path normalisation for collisions', () => 
       method: 'GET',
       path,
       auth: 'public',
+      tokenScope: 'read',
       params: z.strictObject(
         Object.fromEntries([...path.matchAll(/:(\w+)/g)].map((m) => [m[1]!, z.string()])),
       ),

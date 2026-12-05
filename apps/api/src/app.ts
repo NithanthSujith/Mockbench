@@ -15,6 +15,7 @@ import { createLogger } from './http/logger'
 import type { Logger } from './http/logger'
 import type { Handler, ModuleDefinition } from './http/types'
 import { createSessionAuth } from './modules/auth/session-middleware'
+import { createTokenService } from './modules/auth/tokens'
 import { createDataPlaneRouter, registerVersionCache } from './modules/dataplane'
 import type { RequestLog } from './modules/dataplane'
 import { modules as defaultModules } from './modules'
@@ -105,6 +106,7 @@ export function createApp(deps: AppDeps): Express {
       logger,
       hooks,
       sessionAuth: createSessionAuth({ db, config }),
+      tokenAuth: createTokenService({ db, config }),
       handlers,
       endpoints,
       trace: deps.trace,

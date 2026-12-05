@@ -55,6 +55,24 @@ export const ENDPOINT_TABLE = {
     success: 204,
     bodyless: true,
   },
+  'tokens.list': {
+    method: 'GET',
+    path: '/tokens',
+    success: 200,
+    bodyless: false,
+  },
+  'tokens.create': {
+    method: 'POST',
+    path: '/tokens',
+    success: 201,
+    bodyless: false,
+  },
+  'tokens.revoke': {
+    method: 'DELETE',
+    path: '/tokens/:tokenId',
+    success: 204,
+    bodyless: true,
+  },
   'workspaces.list': {
     method: 'GET',
     path: '/workspaces',

@@ -13,6 +13,7 @@ type Summary = {
   method: string
   path: string
   auth: string
+  tokenScope?: string
   errors: { status: number; code: string }[]
   aliases?: string[]
 }
@@ -147,6 +148,28 @@ describe('parseContractDoc (fixture)', () => {
 
 describe('compareContract (both directions, fixture docs)', () => {
   const doc = parseContractDoc(FIXTURE).endpoints
+
+  it('compares the Token column with tokenScope (ADR 0023)', () => {
+    const withToken = `## 3. Control-plane endpoints
+
+| id | Endpoint | Auth | Token | Errors |
+| --- | --- | --- | --- | --- |
+| \`a.get\` | \`GET /a\` | session | read | — |
+| \`a.make\` | \`POST /a\` | session | **none** | — |
+`
+    const d = parseContractDoc(withToken).endpoints
+    expect(d.map((e: { tokenScope: string }) => e.tokenScope)).toEqual(['read', 'none'])
+    const reg = (make: string): Summary[] => [
+      { id: 'a.get', method: 'GET', path: '/a', auth: 'session', tokenScope: 'read', errors: [] },
+      { id: 'a.make', method: 'POST', path: '/a', auth: 'session', tokenScope: make, errors: [] },
+    ]
+    expect(compareContract(d, reg('none'))).toEqual([])
+    expect(kinds(compareContract(d, reg('draft')))).toEqual(['token_mismatch:a.make'])
+    // A table without the column cannot satisfy a registry that declares scopes.
+    expect(kinds(compareContract(doc, [{ ...REGISTRY[0]!, tokenScope: 'read' }]))).toContain(
+      `token_mismatch:${REGISTRY[0]!.id}`,
+    )
+  })
 
   it('reports nothing when doc and registry agree (implicit codes ignored on both sides)', () => {
     expect(compareContract(doc, REGISTRY)).toEqual([])

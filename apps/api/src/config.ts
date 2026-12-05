@@ -33,7 +33,16 @@ export interface Config {
   logRetentionDays: number
   logRetentionRows: number
   mockCacheMaxMb: number
+  /**
+   * MOCKBENCH_HOSTNAME (ADR 0023): the stable name teammates use to reach this machine, e.g.
+   * `legion-pc.local`. Lowercased; null when unset. Shown by system.instance and the agent panel.
+   */
+  hostname: string | null
 }
+
+/** A DNS hostname: dot-separated labels of letters, digits and inner hyphens, at most 253 chars. */
+const HOSTNAME =
+  /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
 
 export interface ConfigProblem {
   variable: string
@@ -117,6 +126,17 @@ export function loadConfig(env: Env): Config {
     else fail('MOCK_RATE_LIMIT', `must be a positive integer or unset (got "${mrl}")`)
   }
 
+  let hostname: string | null = null
+  const hn = raw('MOCKBENCH_HOSTNAME')
+  if (hn !== undefined) {
+    if (HOSTNAME.test(hn.toLowerCase())) hostname = hn.toLowerCase()
+    else
+      fail(
+        'MOCKBENCH_HOSTNAME',
+        `must be a bare hostname such as legion-pc.local, with no scheme, port or path (got "${hn}")`,
+      )
+  }
+
   const config: Config = {
     nodeEnv,
     host: str('HOST', '0.0.0.0'),
@@ -136,6 +156,7 @@ export function loadConfig(env: Env): Config {
     logRetentionDays: int('LOG_RETENTION_DAYS', 7, 1),
     logRetentionRows: int('LOG_RETENTION_ROWS', 1000, 1),
     mockCacheMaxMb: int('MOCK_CACHE_MAX_MB', 256, 1),
+    hostname,
   }
   if (problems.length > 0) throw new ConfigError(problems)
   return config

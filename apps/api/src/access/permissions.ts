@@ -8,7 +8,7 @@
 //
 // Roles are per workspace; there is no instance-wide admin. The registry marks each endpoint with the
 // MINIMUM level it needs (`auth`), so the matrix is exactly "auth level -> minimum workspace role".
-import type { AuthLevel } from '@mockbench/api-contract'
+import type { AuthLevel, TokenScope, TokenScopeLevel } from '@mockbench/api-contract'
 
 export const ROLES = ['viewer', 'editor', 'owner'] as const
 export type Role = (typeof ROLES)[number]
@@ -41,4 +41,14 @@ export function minRoleFor(level: AuthLevel): Role | null {
   const policy = AUTH_POLICY[level]
   if (!policy) throw new Error(`auth level "${String(level)}" is missing from AUTH_POLICY`)
   return policy.minRole
+}
+
+/**
+ * Whether an API token holding `scopes` may call an endpoint marked `level` (ADR 0023). `none`
+ * endpoints are session only, so no token reaches them. Applied on top of the role check above,
+ * never instead of it: a token never grants more than its user's role.
+ */
+export function scopeAllows(scopes: readonly TokenScope[], level: TokenScopeLevel): boolean {
+  if (level === 'none') return false
+  return scopes.includes(level)
 }
