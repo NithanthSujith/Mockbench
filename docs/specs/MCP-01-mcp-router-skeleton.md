@@ -1,6 +1,6 @@
 # MCP-01 — MCP router: transport, auth gate, loopback client, coverage
 
-Status: draft
+Status: in review (main-session/MCP-01)
 Phase: 6   Team: Core (mount in `app.ts`, dependency) + Agent (`apps/api/src/mcp/`)
 Depends on: AUTH-05
 Size: M
@@ -49,19 +49,28 @@ Size: M
 - `apps/api/src/mcp/` never imports `modules/*` (lint rule `no-restricted-imports`, added by the main session).
 
 ## Acceptance criteria
-- [ ] An SDK client connecting with a valid token lists `whoami`, and calling it returns the user, workspaces with roles, token scopes and `server.version`.
-- [ ] No `Authorization` header gives `401` with `WWW-Authenticate: Bearer`. A revoked token fails at `initialize` with `401`.
-- [ ] A request carrying only a session cookie gets `401`.
-- [ ] `GET /api/v1/mcp` gives `405`.
-- [ ] A control-plane `403 insufficient_scope` surfaces as a tool error with `httpStatus: 403` and `details[0].required`.
-- [ ] Output over 100 KB returns `truncated: true`.
-- [ ] Each tool call logs exactly one `plane: 'mcp'` line containing `tokenId`. Its request id matches the control-plane log line of the loopback call.
-- [ ] The coverage test passes with `EXCLUDED` equal to AGENT-ACCESS §5.2, and fails when a registry endpoint is added without a mapping (a test with a fake registry entry).
-- [ ] Lint fails if `apps/api/src/mcp/` imports from `apps/api/src/modules/`.
+- [x] An SDK client connecting with a valid token lists `whoami`, and calling it returns the user, workspaces with roles, token scopes and `server.version`.
+- [x] No `Authorization` header gives `401` with `WWW-Authenticate: Bearer`. A revoked token fails at `initialize` with `401`.
+- [x] A request carrying only a session cookie gets `401`.
+- [x] `GET /api/v1/mcp` gives `405`.
+- [x] A control-plane `403 insufficient_scope` surfaces as a tool error with `httpStatus: 403` and `details[0].required`.
+- [x] Output over 100 KB returns `truncated: true`.
+- [x] Each tool call logs exactly one `plane: 'mcp'` line containing `tokenId`. Its request id matches the control-plane log line of the loopback call.
+- [x] The coverage test passes with `EXCLUDED` equal to AGENT-ACCESS §5.2, and fails when a registry endpoint is added without a mapping (a test with a fake registry entry).
+- [x] Lint fails if `apps/api/src/mcp/` imports from `apps/api/src/modules/`.
 - [ ] `docker compose up`: from another machine on the LAN, `claude mcp add --transport http … /api/v1/mcp --header …` connects through nginx (manual check, recorded in notes).
 
 ## Tests
 In-process: start the app on an ephemeral port, connect with the SDK client. FND-09 database. Coverage test, error-mapping tests, cap test.
 
 ## Open questions
-- How `whoami` gets token scopes (header vs `auth.me`). Resolve at the drift check; if it needs a contract change, it goes back to AUTH-05.
+- ~~How `whoami` gets token scopes~~ Resolved: `auth.me` (owner, 2026-12-05; ADR 0024 §1).
+
+## Implementation notes
+- **SDK:** `@modelcontextprotocol/sdk` 1.32.2, pinned. It accepts Zod 4 schemas directly (peer `zod ^3.25 || ^4.0`; resolves to the workspace's 4.6.7), so no `z.toJSONSchema` conversion. `StreamableHTTPServerTransport` takes Express 5 `req`/`res` and the pre-parsed body; it adapts them through `@hono/node-server` internally (ADR 0024 §5). `apps/api` now lists `zod` 4.6.7 directly.
+- **whoami → `auth.me`:** `AuthState.token?: TokenInfo`, only on token requests (API-CONTRACT §2, ADR 0024 §1).
+- **Token check:** the gate calls `auth.me` for `initialize` **and** `tools/call`, not only `initialize`. That gives the transport-level `401` and the log line's `tokenId`/`userId` (ADR 0024 §2).
+- **Loopback port:** the port the MCP request arrived on, not `config.port` (ADR 0024 §3).
+- **nginx:** `/api/` now forwards `Host $http_host` so `mockBaseUrl` keeps the port (ADR 0024 §4).
+- **Coverage while MCP-02 … MCP-04 are open:** endpoints whose §5.1 tools are not registered yet count as pending. The test also checks that §5.1 + §5.2 map every registry endpoint exactly once, and that each tool reaches only endpoints §5.1 assigns to it. The strict "all 36 tools registered" assertion switches on by itself when the catalog is complete.
+- **Manual LAN check** (`claude mcp add` from another machine through nginx): not done yet; it needs the compose stack and a second machine.

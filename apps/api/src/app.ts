@@ -1,5 +1,6 @@
 // createApp: ONE Express app, TWO planes (ADR 0011).
 //   /mock/*              the data plane  - mounted FIRST, before any cookie/session/CSRF/JSON handling
+//   /api/v1/mcp          the MCP router (MCP-01) - bearer only, before the control plane's CSRF/cookies
 //   everything else      the control plane (`/api/v1/*` + root health aliases)
 import { registry } from '@mockbench/api-contract'
 import type { EndpointDef } from '@mockbench/api-contract'
@@ -14,6 +15,8 @@ import type { Hooks } from './http/hooks'
 import { createLogger } from './http/logger'
 import type { Logger } from './http/logger'
 import type { Handler, ModuleDefinition } from './http/types'
+import { mcpRouter } from './mcp/router'
+import type { McpRouterDeps } from './mcp/router'
 import { createSessionAuth } from './modules/auth/session-middleware'
 import { createTokenService } from './modules/auth/tokens'
 import { createDataPlaneRouter, registerVersionCache } from './modules/dataplane'
@@ -36,6 +39,8 @@ export interface AppDeps {
   now?: () => number
   /** RUN-07: the request-log writer (server.ts creates it). Default: discards entries. */
   requestLog?: RequestLog
+  /** Override the MCP tool set (tests). Default: every tool in mcp/tools. */
+  mcpTools?: McpRouterDeps['tools']
 }
 
 /** Merges every module's handlers, refusing any handler outside the module's own areas. */
@@ -97,6 +102,10 @@ export function createApp(deps: AppDeps): Express {
       rateLimit: config.mockRateLimit,
     }),
   )
+
+  // MCP (ADR 0023): its own request id, bearer gate and error handler. Tools call the control plane
+  // over loopback with the caller's token, so it is registered before the control plane runs.
+  app.use('/api/v1/mcp', mcpRouter({ config, logger, tools: deps.mcpTools }))
 
   app.use(
     createControlPlane({

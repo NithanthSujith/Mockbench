@@ -276,7 +276,12 @@ Format: **`id` — METHOD path** · Auth · Token (the scope an API token needs,
 | `auth.changePassword` ⁺ | `POST /auth/password` | session | none | `{ currentPassword, newPassword }` | `204`. All of the user's *other* sessions are revoked | `403 wrong_password` |
 
 ```ts
-type AuthState = { user: User; workspaces: Workspace[] }    // workspaces carry the caller's role
+type AuthState = {
+  user: User
+  workspaces: Workspace[]                                    // workspaces carry the caller's role
+  token?: TokenInfo                                          // ⁺ MCP-01: only on auth.me called with an API token
+}
+type TokenInfo = { id: Id; name: string; scopes: TokenScope[]; expiresAt: Timestamp | null }
 ```
 
 Registration rules (D3): the **first** user ever registered becomes `owner` of the workspace `{ name: "Default", slug: "default" }` — joining it if it already exists with no members (the demo seed creates it), otherwise creating it. Every later registrant is created **with no workspace**; an owner adds them by email (`members.add`) or they create their own (`workspaces.create`).
@@ -453,3 +458,20 @@ Every one carries `X-Mock-Error: true` and `Content-Type: application/json`, and
 ### 4.6 Request log record
 
 One `request_logs` row per request that reached a known project (unknown-slug requests are not logged). Sensitive request headers are redacted before storage (see `RequestLogEntry`). Logging failures never affect the response.
+
+---
+
+## 5. MCP ⁺ (ADR 0023, MCP-01)
+
+AI agents (Claude Code, Claude Desktop, Cursor …) drive Mockbench over the Model Context Protocol. The tool catalog, the exposure matrix and the safety rules live in **`docs/AGENT-ACCESS.md`**; this section fixes only the HTTP surface.
+
+| Aspect | Rule |
+|---|---|
+| Mount | `POST /api/v1/mcp`, registered before the control plane: its CSRF, cookie and session steps never run for it |
+| Transport | MCP streamable HTTP, **stateless**: a new server per request, JSON responses (no SSE stream), no `Mcp-Session-Id`. `GET` and `DELETE` answer `405 method_not_allowed` with `Allow: POST` |
+| Authentication | `Authorization: Bearer mbk_…` only (§1.8). Cookies are never read, so a session alone gets `401`. A request carrying `initialize` or `tools/call` is checked with one `auth.me` call first; an invalid, expired or revoked token gets HTTP `401 unauthenticated` with `WWW-Authenticate: Bearer` |
+| How tools act | Each tool calls the control plane over loopback with the caller's own token, forwarding `X-Request-Id`; every scope, role and validation rule applies unchanged |
+| Tool errors | A control-plane 4xx/5xx becomes a tool result with `isError: true` and `{ httpStatus, error, message, details }` (plus `retryAfterSeconds` on 429). `403 insufficient_scope` keeps `details: [{ required }]` |
+| Output cap | 100 KB of serialised JSON per tool result; past it the result is `{ truncated: true, hint }` |
+| Errors before the transport | The §1.3 envelope: `401 unauthenticated`, `405 method_not_allowed`, `400 invalid_json`, `413 payload_too_large` (10 MB, as `projects.import`), `415 unsupported_media_type` |
+
