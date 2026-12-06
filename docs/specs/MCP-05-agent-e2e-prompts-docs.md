@@ -1,6 +1,6 @@
 # MCP-05 — End-to-end agent scenario, prompts and docs
 
-Status: in review
+Status: done (#86)
 Phase: 6   Team: Core
 Depends on: MCP-02, MCP-03, MCP-04, AUTH-06
 Size: M
@@ -46,7 +46,7 @@ Prompt names and arguments as in AGENT-ACCESS §7.3. No new dependency (the SDK 
 - [x] The scenario passes in the CI `e2e` job in under 60 s added time. (About 2.5 s locally in the full loop run; CI confirms on the PR.)
 - [x] Step 9 asserts the active version is unchanged after the `403`.
 - [x] Both prompts are listed by `prompts/list`, and their text mentions `preview_case` and asking before `deploy_version`.
-- [ ] (Owner) A fresh reader can follow the README section against a running stack and get a passing `call_mock` (manual check by the owner, recorded in notes).
+- [x] (Owner) A fresh reader can follow the README section against a running stack and get a passing `call_mock` (owner ran it with Claude Code against a local stack, 2026-12-06).
 - [x] `docs/site/ai-agents.md` lists exactly the AGENT-ACCESS §5.2 exclusions (test compares the two).
 
 ## Tests
