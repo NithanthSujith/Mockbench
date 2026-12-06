@@ -33,13 +33,13 @@ To run prebuilt images without cloning anything:
 ```sh
 mkdir mockbench && cd mockbench
 
-B=https://github.com/NithanthSujith/Mockbench/releases/download/v0.1.0-beta.1
+B=https://github.com/NithanthSujith/Mockbench/releases/download/v0.1.0
 curl -LO          $B/docker-compose.pull.yml
 curl -L -o .env.example $B/default.env.example
 curl -LO          $B/setup.sh
 
 bash setup.sh                                  # writes .env, with generated secrets
-echo MOCKBENCH_VERSION=v0.1.0-beta.1 >> .env     # required: see below
+echo MOCKBENCH_VERSION=v0.1.0 >> .env           # pins the version: see below
 
 docker compose -f docker-compose.pull.yml up -d --wait
 ```
@@ -47,7 +47,7 @@ docker compose -f docker-compose.pull.yml up -d --wait
 Three things about those commands are easy to get wrong:
 
 - The environment sample is attached to the release as **`default.env.example`**, not `.env.example`. GitHub will not serve a release asset whose name begins with a dot; the content is the same file, which is why the command above saves it back under its real name for `setup.sh` to read.
-- **`MOCKBENCH_VERSION` is required.** `docker-compose.pull.yml` falls back to `:latest`, and a prerelease deliberately does not move `latest`, so without that line the pull fails with a manifest-not-found error. Pick a tag from the [releases page](https://github.com/NithanthSujith/Mockbench/releases).
+- **Pin `MOCKBENCH_VERSION`.** Without it `docker-compose.pull.yml` pulls `:latest`, which moves with every stable release, so a later `pull` would upgrade you without asking. Prereleases never move `latest`; to run one, set its tag here. Pick a tag from the [releases page](https://github.com/NithanthSujith/Mockbench/releases).
 - Append `MOCKBENCH_VERSION` **after** running `setup.sh` — the script writes `.env` from scratch, so a line added before it would be lost.
 
 The images are public, so no `docker login` is needed.
