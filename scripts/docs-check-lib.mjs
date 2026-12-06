@@ -2,9 +2,12 @@
 //   - every variable the api reads or .env.example lists is in the docs env table
 //   - every relative link in README.md and docs/site/** resolves to a file
 //   - nothing in README.md or docs/site/** pulls an external asset (script, stylesheet, image, font)
+//   - OPS-01: .env.example is a well-formed catalog of everything compose reads from .env, and the
+//     commands AGENTS.md shows exist
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { NOT_PASSED_THROUGH, readCatalog } from './env-catalog-lib.mjs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -14,12 +17,77 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8')
 
 /** Variables named in .env.example, commented-out ones included. */
 export function envExampleVars() {
+  return readCatalog()
+    .map((s) => s.key)
+    .sort()
+}
+
+/** Format problems of the .env.example catalog: a missing @type, description or bad default form. */
+export function catalogProblems() {
+  return readCatalog().flatMap((s) => s.problems.map((p) => `${s.key}: ${p}`))
+}
+
+/** Variables the compose files read from .env (`${NAME...}` interpolations). */
+export function composeVars() {
   const names = new Set()
-  for (const line of read('.env.example').split('\n')) {
-    const m = /^#?\s*([A-Z][A-Z0-9_]+)=/.exec(line)
-    if (m) names.add(m[1])
+  for (const file of ['docker-compose.yml', 'docker-compose.pull.yml']) {
+    for (const m of read(file).matchAll(/\$\{([A-Z][A-Z0-9_]*)/g)) names.add(m[1])
   }
   return [...names].sort()
+}
+
+/** config.ts variables .env cannot set: exactly the setup scripts' refusal list. */
+export function notPassedThroughDrift() {
+  const example = envExampleVars()
+  const expected = configVars().filter((v) => !example.includes(v))
+  const problems = []
+  if (expected.join() !== [...NOT_PASSED_THROUGH].sort().join())
+    problems.push(`env-catalog-lib NOT_PASSED_THROUGH should be ${expected.join(' ')}`)
+  for (const script of ['scripts/setup.sh', 'scripts/setup.ps1']) {
+    const text = read(script)
+    for (const v of expected) if (!text.includes(v)) problems.push(`${script} does not refuse ${v}`)
+  }
+  return problems
+}
+
+/** The setup options each script handles: `--name` cases in setup.sh, `$Name` params in setup.ps1. */
+function setupOptions() {
+  const sh = new Set(
+    [...read('scripts/setup.sh').matchAll(/^\s+(--[a-z]+)[ |)]/gm)].map((m) => m[1]),
+  )
+  const param = /param\(([\s\S]*?)\n\)/.exec(read('scripts/setup.ps1'))?.[1] ?? ''
+  const ps = new Set([...param.matchAll(/\$([A-Za-z]+)/g)].map((m) => `-${m[1].toLowerCase()}`))
+  return { sh, ps }
+}
+
+/**
+ * Commands AGENTS.md shows that do not resolve: a setup option the script does not handle, a
+ * script or compose file that does not exist, or a `docker compose logs` service that is not there.
+ */
+export function agentsCommandProblems(text = read('AGENTS.md')) {
+  const code = [
+    ...[...text.matchAll(/```[a-z]*\n([\s\S]*?)```/g)].map((m) => m[1]),
+    ...[...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]),
+  ]
+  const { sh, ps } = setupOptions()
+  const compose = read('docker-compose.yml')
+  const problems = []
+  for (const block of code) {
+    for (const m of block.matchAll(/setup\.sh((?:\s+(?:--[a-z]+|[A-Z_]+(?:=\S*)?))+)/g))
+      for (const flag of m[1].match(/--[a-z]+/g) ?? [])
+        if (!sh.has(flag)) problems.push(`setup.sh ${flag}`)
+    for (const m of block.matchAll(/setup\.ps1((?:\s+(?:-[A-Za-z]+|[A-Z_]+(?:=\S*)?))+)/g))
+      for (const flag of m[1].match(/(?<=\s)-[A-Za-z]+/g) ?? [])
+        if (!ps.has(flag.toLowerCase())) problems.push(`setup.ps1 ${flag}`)
+    for (const m of block.matchAll(/(?:^|[\s(])((?:scripts[\\/])?[\w.-]+\.(?:sh|ps1|yml))\b/g)) {
+      const name = m[1].replace(/\\/g, '/')
+      if (![name, `scripts/${name}`].some((c) => existsSync(join(ROOT, c))))
+        problems.push(`missing file ${name}`)
+    }
+    for (const m of block.matchAll(/docker compose(?: -f \S+)? logs(?: -f)? ([a-z]+)/g))
+      if (!new RegExp(`^  ${m[1]}:`, 'm').test(compose)) problems.push(`no compose service ${m[1]}`)
+  }
+  return [...new Set(problems)]
 }
 
 /** Variables the api reads, taken from the helper calls in apps/api/src/config.ts. */
@@ -48,7 +116,7 @@ export function undocumentedVars() {
 }
 
 export function docFiles() {
-  const out = ['README.md', 'examples/README.md']
+  const out = ['README.md', 'AGENTS.md', 'examples/README.md']
   const walk = (dir) => {
     for (const name of readdirSync(join(ROOT, dir))) {
       const rel = `${dir}/${name}`

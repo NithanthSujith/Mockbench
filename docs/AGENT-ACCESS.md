@@ -158,7 +158,7 @@ Conventions:
 
 | Tool | Input | Output / behaviour |
 |---|---|---|
-| `whoami` | — | `{ user, workspaces[] (with role), token: { name, scopes, expiresAt }, server: { version, hostname }, mockBaseUrl }`. Call first: it tells the agent what it is allowed to do. `mockBaseUrl` uses `MOCKBENCH_HOSTNAME` when set, otherwise the Host header of the MCP request |
+| `whoami` | — | `{ user, workspaces[] (with role), token: { name, scopes, expiresAt }, server: { version, hostname, setupHints[] }, mockBaseUrl }`. Call first: it tells the agent what it is allowed to do. `mockBaseUrl` uses `MOCKBENCH_HOSTNAME` when set, otherwise the Host header of the MCP request. `setupHints` (OPS-01) lists what the operator could fix, each with the host command that fixes it; today only "`MOCKBENCH_HOSTNAME` is not set" (`setup.sh --set MOCKBENCH_HOSTNAME=<name>.local`, see `mockbench://docs/configuration`); empty otherwise. Built from `system.instance`, so no setting crosses the API |
 | `list_workspaces` | `workspaceId?` | All the caller's workspaces, or one |
 | `list_members` | `workspaceId` | `members.list` |
 | `list_projects` | `workspaceId`, `limit?`, `cursor?` | `projects.list` |
@@ -233,6 +233,7 @@ Hand-written in `apps/api/src/mcp/instructions.md`, at most about 350 words. Cov
 - **Verify** drafts with `preview_case`, and with `call_mock` after deploying.
 - **Never deploy** without the user's explicit go-ahead. Say which version, and summarise `diff_versions`.
 - **On a 422,** read `details` and fix exactly the named cases.
+- **Server settings** (OPS-01) are changed on the Mockbench host with `setup.sh --set`; no tool changes them; read `mockbench://docs/configuration`.
 
 ### 7.2 Resources
 
@@ -241,6 +242,7 @@ Hand-written in `apps/api/src/mcp/instructions.md`, at most about 350 words. Cov
 | `mockbench://docs/mock-schema` | MockSchema reference: envelope, every node type and attribute, `ref`/components, limits, unknown keys preserved | Test: every node type exported by `schema-core` is mentioned |
 | `mockbench://docs/workflow` | Draft, version, deploy; case selection order (API-CONTRACT §4.2); `204` behaviour; settings `mode`/`indexing`/`cors`/`defaultDelayMs` | Test: every `ProjectSettings` key is mentioned |
 | `mockbench://docs/presets` | Rule syntax (`match.key/path/type`, `value`/`values`/`pattern`, `{n}`, `{n:0N}`, `{key}`) with examples | Test: the examples validate with the `schema-core` preset validator |
+| `mockbench://docs/configuration` | Server settings (OPS-01): every `.env.example` setting with its type, default and meaning, and how to change one on the host (`setup.sh --list/--get/--set`, then restart). Documentation only, never this server's values | Generated from `.env.example` by `pnpm config:docs` and checked in (ADR 0026). Test: the file equals a regeneration; every key appears with its type and default; read through MCP on a server booted with a distinctive secret and hostname, it contains neither |
 | `mockbench://projects/{slug}` | Same payload as `get_project_overview` | n/a (live) |
 
 ### 7.3 Prompts (MCP-05)

@@ -34,6 +34,8 @@ Mockbench itself never calls a model and makes no outbound connection. The agent
 
 The address in the command is the one you opened the web UI at, or `MOCKBENCH_HOSTNAME` when the server has one (see [Environment variables](environment-variables.md)). Use a name that stays the same when the machine's IP changes, or the agent's saved config stops working.
 
+When the server has no `MOCKBENCH_HOSTNAME`, `whoami` says so in `server.setupHints`, and the agent can tell you the command that sets one. It cannot run it for you over MCP: no tool reads or changes server settings. On the Mockbench machine, run `bash scripts/setup.sh --set MOCKBENCH_HOSTNAME=<computer-name>.local` (Windows: `scripts\setup.ps1 -Set MOCKBENCH_HOSTNAME=<computer-name>.local`), then `docker compose up -d`. An agent working in that machine's Mockbench folder can do this itself: [AGENTS.md](../../AGENTS.md) tells it how.
+
 ## Scopes
 
 | Scope | Lets the agent | Default |

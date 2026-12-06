@@ -40,4 +40,13 @@ export const DOC_RESOURCES: readonly DocResource[] = [
     description: 'Preset rule syntax (match, value, values, pattern) with examples.',
     text: read('./resources/presets.md'),
   },
+  {
+    name: 'configuration',
+    uri: 'mockbench://docs/configuration',
+    title: 'Server configuration',
+    description:
+      'Every server setting (type, default, meaning) and the host command that changes it. Documentation only: no tool reads or changes settings.',
+    // Generated from .env.example by `pnpm config:docs` (OPS-01); a test fails when it is stale.
+    text: read('./resources/configuration.md'),
+  },
 ]

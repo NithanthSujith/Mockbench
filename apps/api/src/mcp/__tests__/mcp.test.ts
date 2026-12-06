@@ -105,6 +105,40 @@ describe('MCP router (MCP-01)', () => {
     expect((out.server as { version: string }).version).toMatch(/\d+\.\d+\.\d+/)
     const port = new URL(url).port
     expect(out.mockBaseUrl).toBe(`http://legion-pc.local:${port}/mock`)
+    expect((out.server as { setupHints: string[] }).setupHints).toEqual([])
+  })
+
+  it('whoami returns the hostname hint in server.setupHints when MOCKBENCH_HOSTNAME is unset (OPS-01)', async () => {
+    const { t, url } = await start()
+    const { token } = await agentUser(t)
+    const client = await connect(url, token.secret)
+    const out = parsed(await client.callTool({ name: 'whoami', arguments: {} }))
+    const server = out.server as { hostname: string | null; setupHints: string[] }
+    expect(server.hostname).toBeNull()
+    expect(server.setupHints).toHaveLength(1)
+    expect(server.setupHints[0]).toMatch(/^MOCKBENCH_HOSTNAME is not set/)
+    expect(server.setupHints[0]).toContain(
+      'bash scripts/setup.sh --set MOCKBENCH_HOSTNAME=<name>.local',
+    )
+    expect(server.setupHints[0]).toContain(
+      'scripts\\setup.ps1 -Set MOCKBENCH_HOSTNAME=<name>.local',
+    )
+    expect(server.setupHints[0]).toContain('mockbench://docs/configuration')
+  })
+
+  it("mockbench://docs/configuration contains documentation only, never this server's values (OPS-01)", async () => {
+    const secret = 'distinctive-secret-7d3f9a1c-never-shown'
+    const { t, url } = await start(undefined, {
+      SESSION_SECRET: secret,
+      MOCKBENCH_HOSTNAME: 'distinctive-host-41b2.local',
+    })
+    const { token } = await agentUser(t)
+    const client = await connect(url, token.secret)
+    const read = await client.readResource({ uri: 'mockbench://docs/configuration' })
+    const text = (read.contents[0] as { text: string }).text
+    expect(text).toContain('MOCKBENCH_HOSTNAME')
+    expect(text).not.toContain(secret)
+    expect(text).not.toContain('distinctive-host-41b2')
   })
 
   it('auth.me with a token carries the token; with a session it does not', async () => {

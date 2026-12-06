@@ -5,3 +5,4 @@ design-reference
 docs
 apps/api/src/db/migrations
 apps/web/src/routeTree.gen.ts
+apps/api/src/mcp/resources/configuration.md
