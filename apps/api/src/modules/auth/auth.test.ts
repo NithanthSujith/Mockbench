@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { sessions, users, workspaces } from '../../db/schema'
+import pkg from '../../../package.json' with { type: 'json' }
 import { testApp } from '../../testing'
 import type { TestApp } from '../../testing'
 
@@ -236,6 +237,9 @@ describe('system.instance', () => {
     const before = await t.as().get('/api/v1/instance')
     t.assertContract('system.instance', before)
     expect(before.body).toMatchObject({ allowSignup: false, setupRequired: true })
+    // The released api version, never the 0.0.0 placeholder.
+    expect(pkg.version).not.toBe('0.0.0')
+    expect(before.body.version).toBe(pkg.version)
     await reg(t)
     const after = await t.as().get('/api/v1/instance')
     expect(after.body).toMatchObject({ allowSignup: false, setupRequired: false })

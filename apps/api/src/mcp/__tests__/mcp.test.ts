@@ -11,6 +11,7 @@ import { apiTokens } from '../../db/schema'
 import { testApp } from '../../testing'
 import type { TestApp } from '../../testing'
 import type { TokenScope } from '@mockbench/api-contract'
+import pkg from '../../../package.json' with { type: 'json' }
 import { defineTool } from '../tool'
 import type { ToolDef } from '../tool'
 
@@ -101,8 +102,11 @@ describe('MCP router (MCP-01)', () => {
     const out = parsed(await client.callTool({ name: 'whoami', arguments: {} }))
     expect(out.user).toMatchObject({ id: user.id, email: user.email })
     expect(out.workspaces).toEqual([{ id: ws.id, name: ws.name, slug: ws.slug, role: 'editor' }])
+    // whoami and the MCP server info report the released api version, never the 0.0.0 placeholder.
+    expect(pkg.version).not.toBe('0.0.0')
+    expect((out.server as { version: string }).version).toBe(pkg.version)
+    expect(client.getServerVersion()?.version).toBe(pkg.version)
     expect(out.token).toMatchObject({ name: 'Claude Code', scopes: ['read', 'draft'] })
-    expect((out.server as { version: string }).version).toMatch(/\d+\.\d+\.\d+/)
     const port = new URL(url).port
     expect(out.mockBaseUrl).toBe(`http://legion-pc.local:${port}/mock`)
     expect((out.server as { setupHints: string[] }).setupHints).toEqual([])
