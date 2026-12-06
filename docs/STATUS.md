@@ -1,6 +1,6 @@
 # Mockbench — status and how to resume
 
-Last updated: 2026-12-06 (Phase 6 merged: #80–#86; the owner drove Mockbench with Claude Code over MCP; before that, 2026-11-23 after #66: `v0.1.0-beta.1` is released and green, and the quickstart now runs `scripts/setup.sh`). This file is the hand-off: read it first in a new session, then `docs/PLAN.md` for the full plan.
+Last updated: 2026-12-06 (**`v0.1.0` released**, the first stable release, with Phase 6; Phase 6 merged: #80–#86; the owner drove Mockbench with Claude Code over MCP; before that, 2026-11-23 after #66: `v0.1.0-beta.1` is released and green, and the quickstart now runs `scripts/setup.sh`). This file is the hand-off: read it first in a new session, then `docs/PLAN.md` for the full plan.
 
 ## Where we are
 
@@ -44,7 +44,7 @@ Last updated: 2026-12-06 (Phase 6 merged: #80–#86; the owner drove Mockbench w
    - **MCP-04** merged (#85, 2026-12-05): the 9 release and testing tools (`publish_version`, `list_versions`, `get_version`, `diff_versions`, `deploy_version`, `list_deployments`, `flush_cache`, `call_mock`, `list_requests`). The coverage test now pins the exact 36-tool catalog. `publish_version` returns the summary without the snapshot (AGENT-ACCESS §6.5).
    - **MCP-05** merged (#86, 2026-12-06): `e2e/mcp-agent.spec.ts` runs the spec's 14-step agent loop with the SDK client through nginx (about 2.5 s in the loop run); the `scaffold_api` and `add_error_cases` prompts; README "Stable address" and "Use with an AI agent"; `docs/site/ai-agents.md`, whose exclusion table a test keeps equal to AGENT-ACCESS §5.2. The spec file sorts after `first-release.spec.ts` on purpose: the golden loop must register the first user.
    - The owner followed the README walkthrough with Claude Code against a local stack on 2026-12-06 and it worked (MCP-05 criterion 4).
-   - Left: the LAN `claude mcp add` check from a second machine (MCP-01). Phase 6 is not in a release yet: `v0.1.0-beta.1` predates it, so the next tag ships it.
+   - Left: the LAN `claude mcp add` check from a second machine (MCP-01). Phase 6 shipped in `v0.1.0` (2026-12-06).
 1. (Done 2026-11-20) **REL-02 is green.** `v0.1.0-rc.1` failed because the pushed image tag lost its `v` (`0.1.0-rc.1`), so every `inspect` check asked for a tag that did not exist; fixed in #63, which also made `inspect`/`smoke` log in to GHCR (worth keeping, but it fixed nothing — see the REL-02 spec's correction, the packages are public) and `v0.1.0-rc.2` (run 44798370535) passed all four jobs - publish, inspect, smoke and release. The prerelease carries `docker-compose.pull.yml` and the env sample, and the smoke job pulled the published images into an empty directory and passed the golden loop. REL-02's criteria are ticked and its status is `done`. One leftover, not blocking: GHCR holds a stray `0.1.0-rc.1` from the failed run, worth deleting in Package settings. The packages are **public** (they inherit the repository's visibility), so `docker compose pull` needs no login — verified by an anonymous manifest fetch and by running the README's Option A end to end on 2026-11-21.
 2. REL-03: the owner checks that the issue forms render under *New issue*, then ticks the last criterion. **This is the only open unit.**
 3. (Done 2026-11-20, #61) RUN-14, the total baked-size cap: 64 MiB, `422 baked_too_large`, ADR 0017 and ADR 0021. It added an error to `versions.publish` (still 53 endpoints).
@@ -55,7 +55,7 @@ Last updated: 2026-12-06 (Phase 6 merged: #80–#86; the owner drove Mockbench w
 ## Decisions pending (owner)
 
 - **Rate limit:** resolved 2026-11-14: control-plane default raised from 100 to 600 requests a minute per session (ADR 0019). Sign-in stays 10 a minute per IP.
-- ~~**REL-02 tag**~~: done. `v0.1.0-rc.2` (2026-11-20) and `v0.1.0-beta.1` (2026-11-23) both ran green. A `v0.1.0` proper is the next tag decision whenever the owner wants it; it would also move `vX.Y` and `latest`.
+- ~~**REL-02 tag**~~: done. `v0.1.0-rc.2` (2026-11-20) and `v0.1.0-beta.1` (2026-11-23) both ran green. **`v0.1.0` released 2026-12-06** (run 47617952980: publish api + web, inspect, smoke, release all green). It is the first stable release: `v0.1.0`, `v0.1` and `latest` are the same image. The README's published-release block now points at it. Package versions in `package.json` are still `0.0.0` and the changesets in `.changeset/` were not consumed, as with the earlier tags.
 - ~~**RUN-11 "three routes"**~~: confirmed by the owner on 2026-11-20 as `GET /users`, `GET /users/:id` (with the 404 `Not found` case) and `POST /users`, exactly as merged. No change needed.
 
 ## Decisions made
