@@ -1,6 +1,6 @@
 # MCP-04 — Release and testing tools
 
-Status: in review (#85)
+Status: done (#85)
 Phase: 6   Team: Agent
 Depends on: MCP-01
 Size: M
