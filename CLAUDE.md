@@ -1,5 +1,7 @@
 # Mockbench — standing rules
 
+Operating or configuring a running Mockbench (not changing its code)? Read [AGENTS.md](AGENTS.md) instead.
+
 Self-hosted mock API server. Teams run it on a laptop or one box on the office LAN, define routes and response shapes in a web UI, publish a version, and anyone on the network calls the endpoints over plain HTTP. **There is no hosted version and never will be.**
 
 These rules are inherited by every session and every subagent. They are pulled from `docs/DESIGN.md`; if one conflicts with DESIGN.md, stop and ask.

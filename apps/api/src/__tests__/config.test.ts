@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import {
+  BAD_VALUES,
+  COMPOSE_ONLY,
+  UNSETTABLE,
+  readCatalog,
+  // @ts-expect-error plain .mjs library without type declarations
+} from '../../../../scripts/env-catalog-lib.mjs'
 import { ConfigError, SESSION_SECRET_PLACEHOLDER, loadConfig } from '../config'
 
 const base = { DATABASE_URL: 'postgres://u:p@db:5432/x', SESSION_SECRET: 'a-real-secret' }
@@ -129,5 +136,40 @@ describe('config.ts (the only reader of the environment)', () => {
       if (m) env[m[1]!] = m[2]!.replace(/\s+#.*$/, '')
     }
     expect(() => loadConfig(env)).not.toThrow()
+  })
+
+  describe('agrees with the @type lines of .env.example (OPS-01)', () => {
+    interface Setting {
+      key: string
+      type: string
+      default: string | null
+    }
+    const catalog = readCatalog() as Setting[]
+    const read = catalog.filter((s) => !(COMPOSE_ONLY as string[]).includes(s.key))
+
+    it('covers every type the setup scripts validate, through settings the api reads', () => {
+      expect(read.length).toBeGreaterThan(8)
+      // port, version and the database password reach the api only through compose.
+      const types = new Set(read.map((s) => s.type))
+      for (const type of ['int', 'int?', 'bool', 'enum', 'hostname', 'secret'])
+        expect(types, type).toContain(type)
+    })
+
+    it.each(read.map((s) => [s.key, s] as const))(
+      '%s: the default is accepted and the representative bad value of its type is rejected',
+      (key, s) => {
+        expect(() => loadConfig({ ...base, [key]: s.default ?? '' })).not.toThrow()
+        const bad = (BAD_VALUES as Record<string, string>)[s.type]
+        expect(() => loadConfig({ ...base, [key]: bad }), `${key}=${bad}`).toThrowError(
+          new RegExp(key),
+        )
+      },
+    )
+
+    it('an empty value means unset exactly for the unset-able types', () => {
+      for (const s of read.filter((x) => (UNSETTABLE as string[]).includes(x.type))) {
+        expect(() => loadConfig({ ...base, [s.key]: '' }), s.key).not.toThrow()
+      }
+    })
   })
 })

@@ -1,6 +1,7 @@
 // The ONLY place the api reads its environment. `loadConfig(env)` takes the environment as a
-// parameter (server.ts passes process.env) so it is trivially testable. Variables and defaults are
-// the table in docs/specs/FND-10-api-skeleton.md; .env.example mirrors it.
+// parameter (server.ts passes process.env) so it is trivially testable. The settings a user changes
+// are catalogued, with a `# @type` each, in .env.example (OPS-01; config.test.ts keeps the types and
+// these rules in step); every variable is documented in docs/site/environment-variables.md.
 
 /** The placeholder shipped in .env.example (D8): the api starts with it but warns. */
 export const SESSION_SECRET_PLACEHOLDER = 'change-me-this-is-a-placeholder-not-a-secret'

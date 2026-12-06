@@ -20,6 +20,7 @@
     "format:check": "prettier --check .",
     "test": "pnpm -r --if-present test && vitest run",
     "contract:docs": "node scripts/contract-docs.mjs",
+    "config:docs": "node scripts/config-docs.mjs",
     "e2e": "bash e2e/run.sh",
     "changeset": "changeset"
   },

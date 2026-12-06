@@ -4,6 +4,12 @@
 import { ProjectSettings } from '@mockbench/api-contract'
 import { NODE_TYPES, PresetRuleSchema, PresetRulesSchema } from '@mockbench/schema-core'
 import { describe, expect, it } from 'vitest'
+import {
+  accepts,
+  readCatalog,
+  renderConfigurationDoc,
+  // @ts-expect-error plain .mjs library without type declarations
+} from '../../../../../scripts/env-catalog-lib.mjs'
 import { DOC_RESOURCES, INSTRUCTIONS } from '../docs'
 
 const doc = (name: string) => DOC_RESOURCES.find((d) => d.name === name)!.text
@@ -59,6 +65,29 @@ describe('docs resources stay fresh', () => {
     expect(invalidPresetExamples(doc('presets'))).toEqual([])
   })
 
+  it('configuration.md is exactly what `pnpm config:docs` generates from .env.example', () => {
+    expect(doc('configuration')).toBe(renderConfigurationDoc(readCatalog()))
+  })
+
+  it('configuration.md lists every .env.example key with its type and default', () => {
+    const settings = readCatalog() as {
+      key: string
+      type: string
+      default: string | null
+    }[]
+    expect(settings.length).toBeGreaterThan(10)
+    for (const s of settings) {
+      const row = doc('configuration')
+        .split('\n')
+        .find((l) => l.startsWith(`| \`${s.key}\` |`))
+      expect(row, s.key).toBeDefined()
+      const def =
+        s.default === null ? 'unset' : s.type === 'secret' ? 'generated' : `\`${s.default}\``
+      expect(row, s.key).toContain(def)
+      expect(row, s.key).toContain(accepts(s))
+    }
+  })
+
   it('…and the check fails when an example stops validating', () => {
     const broken = doc('presets').replace('"value": "INR"', '"value": "INR", "pattern": "x"')
     expect(broken).not.toBe(doc('presets'))
@@ -88,6 +117,8 @@ describe('server instructions (AGENT-ACCESS §7.1)', () => {
       'diff_versions',
       '`422`',
       '`details`',
+      'setup.sh --set',
+      'mockbench://docs/configuration',
     ]) {
       expect(INSTRUCTIONS, needle).toContain(needle)
     }

@@ -19,6 +19,20 @@ export function mockBaseUrl(
   return host ? `${protocol}://${host}/mock` : null
 }
 
+/**
+ * Things the server's operator could fix, each saying how (OPS-01). Built from what system.instance
+ * already returns, so no server setting crosses the API. Empty when there is nothing to say.
+ */
+export function setupHints(instance: Instance): string[] {
+  const hints: string[] = []
+  if (!instance.hostname) {
+    hints.push(
+      "MOCKBENCH_HOSTNAME is not set, so mockBaseUrl uses the address you connected with and saved agent configs break if this machine's IP changes. On the Mockbench host run `bash scripts/setup.sh --set MOCKBENCH_HOSTNAME=<name>.local` (Windows: `scripts\\setup.ps1 -Set MOCKBENCH_HOSTNAME=<name>.local`), then `docker compose up -d`. See mockbench://docs/configuration.",
+    )
+  }
+  return hints
+}
+
 export const whoami = defineTool({
   name: 'whoami',
   title: 'Who am I',
@@ -34,7 +48,11 @@ export const whoami = defineTool({
       user,
       workspaces: workspaces.map(({ id, name, slug, role }) => ({ id, name, slug, role })),
       token: token ? { name: token.name, scopes: token.scopes, expiresAt: token.expiresAt } : null,
-      server: { version: instance.version, hostname: instance.hostname },
+      server: {
+        version: instance.version,
+        hostname: instance.hostname,
+        setupHints: setupHints(instance),
+      },
       mockBaseUrl: mockBaseUrl(instance.hostname, ctx.requestHost, ctx.requestProtocol),
     }
   },

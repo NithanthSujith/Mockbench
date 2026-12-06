@@ -302,7 +302,7 @@ describe('instructions and resources', () => {
     expect(INSTRUCTIONS.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(350)
   })
 
-  it('lists and serves the three docs resources and the project template', async () => {
+  it('lists and serves the four docs resources and the project template', async () => {
     const { token } = await demo()
     const client = await connect(token.secret)
     const { resources } = await client.listResources()

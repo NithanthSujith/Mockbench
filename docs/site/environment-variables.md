@@ -1,14 +1,27 @@
 # Environment variables
 
-Mockbench is configured through `.env` in the repository root. `docker compose` reads it, passes the variables below to the containers, and the API validates them at start-up: a bad value stops the API with a message naming the variable.
+Mockbench is configured through `.env` in the repository root (in a release download, next to `docker-compose.pull.yml`). `docker compose` reads it, passes the variables below to the containers, and the API validates them at start-up: a bad value stops the API with a message naming the variable.
+
+## Change a setting
+
+```sh
+bash scripts/setup.sh --list                       # every setting: type, value in .env, default, meaning
+bash scripts/setup.sh --get LOG_LEVEL              # one value (secrets are never printed)
+bash scripts/setup.sh --set LOG_LEVEL=debug        # validated; changes only that line of .env
+docker compose up -d                               # restart so the containers pick it up
+```
+
+On Windows: `scripts\setup.ps1 -List`, `-Get KEY`, `-Set KEY=VALUE`. `--set` takes several `KEY=VALUE` pairs at once, checks every value against the setting's type before writing any, and on a bad value writes nothing and says what it accepts. `--list --json` prints the same list as JSON. In a release download the script is `setup.sh` next to `.env`, and the restart is `docker compose -f docker-compose.pull.yml up -d`.
+
+`.env.example` is the catalog these commands read: every setting with a `# @type` line, a description and its default. Editing `.env` by hand still works; nothing checks it until the API starts.
+
+## Create `.env`
 
 ```sh
 bash scripts/setup.sh        # or: powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 ```
 
 The script derives `.env` from `.env.example`, generating `SESSION_SECRET` and `POSTGRES_PASSWORD` unless you type your own, and asking which `PORT` to use. It never overwrites an existing `.env`; pass `--force` for that and `--defaults` to skip the questions. Copying `.env.example` to `.env` by hand still works, but leaves the placeholder secret in place.
-
-After editing `.env`, run `docker compose up -d` again so the containers pick up the change.
 
 **Mockbench has no authentication on its mock URLs and must stay on a trusted private network.** Several of the settings below exist to keep the editor side tidy on a shared LAN; none of them makes the mock URLs safe for the internet.
 
@@ -29,6 +42,7 @@ After editing `.env`, run `docker compose up -d` again so the containers pick up
 | `SESSION_TTL_DAYS` | `30` | How long a sign-in lasts. |
 | `MOCK_CACHE_MAX_MB` | `256` | Size bound, in megabytes, of the in-memory cache of deployed versions that the mock endpoints answer from. |
 | `MOCKBENCH_HOSTNAME` | unset | The stable name teammates use to reach this machine, such as `legion-pc.local` (most computers answer to `<hostname>.local` on a LAN). A bare hostname: no `http://`, port or path. The "Connect an AI agent" panel shows a URL built from it first, so saved agent configs keep working when the machine's LAN IP changes. Unset means the panel shows only the address you opened the app at. |
+| `MOCKBENCH_VERSION` | unset (`latest`) | The release `docker-compose.pull.yml` runs: `latest` or a tag such as `v0.1.0`. Pin it, because `latest` moves with every stable release. Read by `docker compose`, not by the API; `docker-compose.yml` builds from source and ignores it. |
 
 ## Settings for unusual setups
 

@@ -63,7 +63,15 @@ Everything else has a sensible default. The ones people change most often:
 | `SEED_DEMO`       | `true`  | Seeds the published `demo` project on an empty database. `false` starts with nothing. |
 | `MOCK_RATE_LIMIT` | unset   | Requests per minute per IP on `/mock`. Unset means unlimited.                         |
 
-Every variable is documented in [environment variables](docs/site/environment-variables.md). After editing `.env`, run `docker compose up -d` again to apply it.
+Change one with the setup script, which validates the value and touches only that line of `.env`, then restart:
+
+```sh
+bash scripts/setup.sh --list                     # every setting, its value and default
+bash scripts/setup.sh --set ALLOW_SIGNUP=false   # Windows: scripts\setup.ps1 -Set ALLOW_SIGNUP=false
+docker compose up -d
+```
+
+Every variable is documented in [environment variables](docs/site/environment-variables.md). Running Mockbench with an AI agent's help, or asking one to change a setting? Point it at [AGENTS.md](AGENTS.md).
 
 ### Make your first call
 
@@ -143,7 +151,7 @@ Skip virtual adapters (VMware, WSL, Hyper-V, Docker); they are not reachable fro
 
 **You may need to allow the port through the host firewall.** If a teammate cannot connect but `http://localhost:8080` works for you, the host firewall is the usual cause. Allow inbound TCP on the port (8080 by default): Windows Defender Firewall (_Inbound Rules, New Rule, Port_), macOS _System Settings, Network, Firewall_ (allow Docker), or on Linux for example `sudo ufw allow 8080/tcp`.
 
-**Changing the port:** set `PORT=9090` in `.env` and run `docker compose up -d` again; use that port in the URL.
+**Changing the port:** `bash scripts/setup.sh --set PORT=9090`, then run `docker compose up -d` again; use that port in the URL.
 
 **Docker Desktop (macOS and Windows) and client IPs:** requests reach the containers through Docker's virtual network, so the request log and any per-IP limit may show a gateway address (such as `192.168.65.1` or `172.x.x.x`) instead of the caller's real LAN IP. On Linux with the default bridge network the real address is kept.
 

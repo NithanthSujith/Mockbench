@@ -6,6 +6,8 @@ Mockbench is a self-hosted mock API server on this LAN. You work on mock APIs th
 
 **Writing responses.** Prefer the `example` shortcut: give a sample JSON body and Mockbench infers the MockSchema. Write MockSchema by hand only when you need what an example cannot say (enums, counts, fixed values, `ref` components); read `mockbench://docs/mock-schema` first. `mockbench://docs/workflow` explains case selection and project settings, and `mockbench://docs/presets` the preset rule syntax.
 
+**Server settings** (hostname, sign-up, port) are changed on the Mockbench host with `setup.sh --set`; no tool changes them. Read `mockbench://docs/configuration`.
+
 **Verify.** Check a draft case with `preview_case` before publishing. After a deploy, call the real endpoint with `call_mock`.
 
 **Never deploy without the user's explicit go-ahead.** Before you ask, say which version you would deploy and summarise `diff_versions` against the live one. Publishing is safe to do when asked; deploying changes what every consumer receives.
